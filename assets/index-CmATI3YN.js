@@ -1455,7 +1455,7 @@ function generateUUID() {
  * @param {number} max - The max value.
  * @return {number} The clamped value.
  */
-function clamp( value, min, max ) {
+function clamp$1( value, min, max ) {
 
 	return Math.max( min, Math.min( max, value ) );
 
@@ -1914,7 +1914,7 @@ const MathUtils = {
 	 * @param {number} max - The max value.
 	 * @return {number} The clamped value.
 	 */
-	clamp: clamp,
+	clamp: clamp$1,
 	/**
 	 * Computes the Euclidean modulo of the given parameters that
 	 * is `( ( n % m ) + m ) % m`.
@@ -2585,8 +2585,8 @@ class Vector2 {
 
 		// assumes min < max, componentwise
 
-		this.x = clamp( this.x, min.x, max.x );
-		this.y = clamp( this.y, min.y, max.y );
+		this.x = clamp$1( this.x, min.x, max.x );
+		this.y = clamp$1( this.y, min.y, max.y );
 
 		return this;
 
@@ -2604,8 +2604,8 @@ class Vector2 {
 	 */
 	clampScalar( minVal, maxVal ) {
 
-		this.x = clamp( this.x, minVal, maxVal );
-		this.y = clamp( this.y, minVal, maxVal );
+		this.x = clamp$1( this.x, minVal, maxVal );
+		this.y = clamp$1( this.y, minVal, maxVal );
 
 		return this;
 
@@ -2625,7 +2625,7 @@ class Vector2 {
 
 		const length = this.length();
 
-		return this.divideScalar( length || 1 ).multiplyScalar( clamp( length, min, max ) );
+		return this.divideScalar( length || 1 ).multiplyScalar( clamp$1( length, min, max ) );
 
 	}
 
@@ -2800,7 +2800,7 @@ class Vector2 {
 
 		// clamp, to handle numerical problems
 
-		return Math.acos( clamp( theta, -1, 1 ) );
+		return Math.acos( clamp$1( theta, -1, 1 ) );
 
 	}
 
@@ -3527,7 +3527,7 @@ class Quaternion {
 	 */
 	angleTo( q ) {
 
-		return 2 * Math.acos( Math.abs( clamp( this.dot( q ), -1, 1 ) ) );
+		return 2 * Math.acos( Math.abs( clamp$1( this.dot( q ), -1, 1 ) ) );
 
 	}
 
@@ -4548,9 +4548,9 @@ class Vector3 {
 
 		// assumes min < max, componentwise
 
-		this.x = clamp( this.x, min.x, max.x );
-		this.y = clamp( this.y, min.y, max.y );
-		this.z = clamp( this.z, min.z, max.z );
+		this.x = clamp$1( this.x, min.x, max.x );
+		this.y = clamp$1( this.y, min.y, max.y );
+		this.z = clamp$1( this.z, min.z, max.z );
 
 		return this;
 
@@ -4568,9 +4568,9 @@ class Vector3 {
 	 */
 	clampScalar( minVal, maxVal ) {
 
-		this.x = clamp( this.x, minVal, maxVal );
-		this.y = clamp( this.y, minVal, maxVal );
-		this.z = clamp( this.z, minVal, maxVal );
+		this.x = clamp$1( this.x, minVal, maxVal );
+		this.y = clamp$1( this.y, minVal, maxVal );
+		this.z = clamp$1( this.z, minVal, maxVal );
 
 		return this;
 
@@ -4590,7 +4590,7 @@ class Vector3 {
 
 		const length = this.length();
 
-		return this.divideScalar( length || 1 ).multiplyScalar( clamp( length, min, max ) );
+		return this.divideScalar( length || 1 ).multiplyScalar( clamp$1( length, min, max ) );
 
 	}
 
@@ -4876,7 +4876,7 @@ class Vector3 {
 
 		// clamp, to handle numerical problems
 
-		return Math.acos( clamp( theta, -1, 1 ) );
+		return Math.acos( clamp$1( theta, -1, 1 ) );
 
 	}
 
@@ -7950,10 +7950,10 @@ class Vector4 {
 
 		// assumes min < max, componentwise
 
-		this.x = clamp( this.x, min.x, max.x );
-		this.y = clamp( this.y, min.y, max.y );
-		this.z = clamp( this.z, min.z, max.z );
-		this.w = clamp( this.w, min.w, max.w );
+		this.x = clamp$1( this.x, min.x, max.x );
+		this.y = clamp$1( this.y, min.y, max.y );
+		this.z = clamp$1( this.z, min.z, max.z );
+		this.w = clamp$1( this.w, min.w, max.w );
 
 		return this;
 
@@ -7971,10 +7971,10 @@ class Vector4 {
 	 */
 	clampScalar( minVal, maxVal ) {
 
-		this.x = clamp( this.x, minVal, maxVal );
-		this.y = clamp( this.y, minVal, maxVal );
-		this.z = clamp( this.z, minVal, maxVal );
-		this.w = clamp( this.w, minVal, maxVal );
+		this.x = clamp$1( this.x, minVal, maxVal );
+		this.y = clamp$1( this.y, minVal, maxVal );
+		this.z = clamp$1( this.z, minVal, maxVal );
+		this.w = clamp$1( this.w, minVal, maxVal );
 
 		return this;
 
@@ -7994,7 +7994,7 @@ class Vector4 {
 
 		const length = this.length();
 
-		return this.divideScalar( length || 1 ).multiplyScalar( clamp( length, min, max ) );
+		return this.divideScalar( length || 1 ).multiplyScalar( clamp$1( length, min, max ) );
 
 	}
 
@@ -12294,7 +12294,7 @@ class Euler {
 
 			case 'XYZ':
 
-				this._y = Math.asin( clamp( m13, -1, 1 ) );
+				this._y = Math.asin( clamp$1( m13, -1, 1 ) );
 
 				if ( Math.abs( m13 ) < 0.9999999 ) {
 
@@ -12312,7 +12312,7 @@ class Euler {
 
 			case 'YXZ':
 
-				this._x = Math.asin( - clamp( m23, -1, 1 ) );
+				this._x = Math.asin( - clamp$1( m23, -1, 1 ) );
 
 				if ( Math.abs( m23 ) < 0.9999999 ) {
 
@@ -12330,7 +12330,7 @@ class Euler {
 
 			case 'ZXY':
 
-				this._x = Math.asin( clamp( m32, -1, 1 ) );
+				this._x = Math.asin( clamp$1( m32, -1, 1 ) );
 
 				if ( Math.abs( m32 ) < 0.9999999 ) {
 
@@ -12348,7 +12348,7 @@ class Euler {
 
 			case 'ZYX':
 
-				this._y = Math.asin( - clamp( m31, -1, 1 ) );
+				this._y = Math.asin( - clamp$1( m31, -1, 1 ) );
 
 				if ( Math.abs( m31 ) < 0.9999999 ) {
 
@@ -12366,7 +12366,7 @@ class Euler {
 
 			case 'YZX':
 
-				this._z = Math.asin( clamp( m21, -1, 1 ) );
+				this._z = Math.asin( clamp$1( m21, -1, 1 ) );
 
 				if ( Math.abs( m21 ) < 0.9999999 ) {
 
@@ -12384,7 +12384,7 @@ class Euler {
 
 			case 'XZY':
 
-				this._z = Math.asin( - clamp( m12, -1, 1 ) );
+				this._z = Math.asin( - clamp$1( m12, -1, 1 ) );
 
 				if ( Math.abs( m12 ) < 0.9999999 ) {
 
@@ -15051,8 +15051,8 @@ class Color {
 
 		// h,s,l ranges are in 0.0 - 1.0
 		h = euclideanModulo( h, 1 );
-		s = clamp( s, 0, 1 );
-		l = clamp( l, 0, 1 );
+		s = clamp$1( s, 0, 1 );
+		l = clamp$1( l, 0, 1 );
 
 		if ( s === 0 ) {
 
@@ -15342,7 +15342,7 @@ class Color {
 
 		ColorManagement.workingToColorSpace( _color.copy( this ), colorSpace );
 
-		return Math.round( clamp( _color.r * 255, 0, 255 ) ) * 65536 + Math.round( clamp( _color.g * 255, 0, 255 ) ) * 256 + Math.round( clamp( _color.b * 255, 0, 255 ) );
+		return Math.round( clamp$1( _color.r * 255, 0, 255 ) ) * 65536 + Math.round( clamp$1( _color.g * 255, 0, 255 ) ) * 256 + Math.round( clamp$1( _color.b * 255, 0, 255 ) );
 
 	}
 
@@ -45539,6 +45539,73 @@ function formatTime(time) { return `${String(Math.floor(time / 60)).padStart(2, 
 function flightLimit(course) { return course === 'free' ? { side: 400, height: 180 } : { side: 110, height: 90 }; }
 function nearLimit(p, limit, margin = 30) { return Math.max(Math.abs(p.x), Math.abs(p.z)) > limit.side - margin || p.y > limit.height - margin / 2; }
 
+// Flight feel, kept free of rendering so it can be tested on its own.
+const GRAVITY = 9.81;
+// Three-position speed switch, like C/N/S on a camera drone controller. Speeds are m/s, yaw is deg/s, tilt is degrees.
+// Sport follows the published DJI Air 3S limits (21 m/s, 10 m/s climb, 36 deg tilt). In ACRO the switch caps the throttle instead.
+const gears = [
+    { letter: 'C', name: '저속', speed: 6, climb: 2, descend: 2, yawRate: 45, maxTilt: 18, power: .65 },
+    { letter: 'N', name: '보통', speed: 10, climb: 5, descend: 4, yawRate: 95, maxTilt: 26, power: .85 },
+    { letter: 'S', name: '스포츠', speed: 21, climb: 10, descend: 8, yawRate: 130, maxTilt: 36, power: 1 },
+];
+const ASSIST_DAMPING = .2, ACRO_DAMPING = .45, MAX_THRUST = 24.5;
+const rad = Math.PI / 180;
+const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+/** A key acts like a thumb: the stick travels to its target instead of jumping there. */
+function easeStick(value, target, dt) {
+    const outward = target !== 0 && value * target >= 0 && Math.abs(target) > Math.abs(value);
+    const travel = (outward ? 5 : 10) * dt;
+    return value + clamp(target - value, -travel, travel);
+}
+/** Softens the stick around its centre and keeps full travel at 1. */
+function expo(x, amount = .35) { return x * (1 - amount) + x * x * x * amount; }
+/** Betaflight "Actual" rates in deg/s: `center` sets the slope around the middle, `max` the rate at full stick. */
+function actualRate(x, center, max, curve) {
+    return x * center + Math.max(0, max - center) * Math.abs(x) * (x ** 5 * curve + x * (1 - curve));
+}
+/** Moves a throttle stick that stays where it is left. */
+function holdThrottle(value, direction, dt) { return clamp(value + direction * .9 * dt, -1, 1); }
+/** ACRO thrust in m/s². The bottom of the stick is off, the middle hovers and the top is the power limit of the gear. */
+function acroThrust(stick, gear) {
+    return stick <= 0 ? GRAVITY * (1 + Math.max(-1, stick)) : GRAVITY + Math.min(1, stick) * (MAX_THRUST * gear.power - GRAVITY);
+}
+function throttlePercent(stick) { return Math.round((clamp(stick, -1, 1) + 1) * 50); }
+/** Assisted flight: sticks ask for a speed, and letting go asks for zero, so the drone brakes and holds. */
+function assist(sticks, velocity, yaw, gear, response) {
+    let right = expo(sticks.roll), back = expo(sticks.pitch);
+    const push = Math.hypot(right, back);
+    if (push > 1) {
+        right /= push;
+        back /= push;
+    }
+    const cos = Math.cos(yaw), sin = Math.sin(yaw);
+    const vRight = velocity.x * cos - velocity.z * sin, vBack = velocity.x * sin + velocity.z * cos;
+    const wantRight = right * gear.speed, wantBack = back * gear.speed;
+    let aRight = (wantRight - vRight) * 1.6 * response + wantRight * ASSIST_DAMPING, aBack = (wantBack - vBack) * 1.6 * response + wantBack * ASSIST_DAMPING;
+    const most = GRAVITY * Math.tan(gear.maxTilt * rad), asked = Math.hypot(aRight, aBack);
+    if (asked > most) {
+        aRight *= most / asked;
+        aBack *= most / asked;
+    }
+    const pitch = Math.atan(aBack / GRAVITY), roll = -Math.atan(aRight * Math.cos(pitch) / GRAVITY);
+    const lift = expo(sticks.lift), climb = lift * (lift > 0 ? gear.climb : gear.descend);
+    return { pitch, roll, vertical: clamp(GRAVITY + (climb - velocity.y) * 3 + climb * ASSIST_DAMPING, 0, GRAVITY * 2) };
+}
+/** Body rates in rad/s for ACRO (x pitch, y yaw, z roll). */
+function acroRates(sticks, sensitivity) {
+    return { x: actualRate(sticks.pitch, 100, 400, .3) * rad * sensitivity, y: -actualRate(sticks.yaw, 80, 300, .3) * rad * sensitivity, z: -actualRate(sticks.roll, 100, 400, .3) * rad * sensitivity };
+}
+/** Reads saved settings and falls back to the default for anything missing or out of range. */
+function parseSettings(text) {
+    let raw = {};
+    try {
+        raw = JSON.parse(text ?? '{}') ?? {};
+    }
+    catch { }
+    const number = (v, min, max, fallback) => typeof v === 'number' && v >= min && v <= max ? v : fallback;
+    return { sensitivity: number(raw.sensitivity, .3, 1.7, 1), deadzone: number(raw.deadzone, .02, .3, .08), gear: raw.gear === 0 || raw.gear === 2 ? raw.gear : 1, throttle: raw.throttle === 'spring' ? 'spring' : 'hold' };
+}
+
 const zones = [
     { name: '중앙 비행장', x: 0, z: 0 }, { name: '고층 도심', x: 0, z: -250 }, { name: '항구와 현수교', x: 265, z: 0 },
     { name: '바위 협곡', x: -265, z: 0 }, { name: '풍력 농장', x: 0, z: 250 }, { name: '산업 단지', x: 270, z: -265 },
@@ -46211,17 +46278,39 @@ for (const g of gateViews) {
 const rigid = world.createRigidBody(bg.RigidBodyDesc.dynamic().setTranslation(0, .3, 7).setLinearDamping(.45).setAngularDamping(4).setCcdEnabled(true));
 const collider = world.createCollider(bg.ColliderDesc.ball(.24).setMass(.8).setRestitution(.12), rigid);
 rigid.lockRotations(true, true);
-let yaw = 0, pitch = 0, roll = 0, running = false, paused = false, started = false, fpv = false, time = 0, crashes = 0, gate = 0, hover = 0, cooldown = 0, course = 'race', sensitivity = 1, deadzone = .08, previous = { x: 0, y: .3, z: 7 }, noticeUntil = 0;
+const attitude = new Quaternion(), turn = new Quaternion(), euler = new Euler(0, 0, 0, 'YXZ'), bodyRate = new Vector3(), nose = new Vector3(), up = new Vector3();
+let viewYaw = 0;
+let yaw = 0, pitch = 0, roll = 0, running = false, paused = false, started = false, fpv = false, time = 0, crashes = 0, gate = 0, hover = 0, cooldown = 0, course = 'race', previous = { x: 0, y: .3, z: 7 }, noticeUntil = 0;
 const keys = new Set();
-const input = { pitch: 0, roll: 0, yaw: 0, lift: 0 };
+const input = { pitch: 0, roll: 0, yaw: 0, lift: 0 }, keyStick = { pitch: 0, roll: 0, yaw: 0, lift: 0 };
 let touch = { pitch: 0, roll: 0, yaw: 0, lift: 0 };
+let throttle = -1, padConnected = false, padGearButton = false;
+let saved = null;
+try {
+    saved = localStorage.getItem('drift-settings');
+}
+catch { }
+const settings = parseSettings(saved);
+let topGear = settings.gear;
+function saveSettings() { try {
+    localStorage.setItem('drift-settings', JSON.stringify(settings));
+}
+catch { } }
 let bests = {};
 try {
     bests = JSON.parse(localStorage.getItem('drift-best') || '{}');
 }
 catch { }
-const mode = () => ($('mode').value);
-const bestKey = () => `${course}-${mode()}`;
+const mode = () => ($('mode').value); // Records are kept per gear, by the fastest one used in the run. N keeps the original key so earlier records stay.
+const bestKey = () => `${course}-${mode()}${topGear === 1 ? '' : `-${gears[topGear].letter}`}`;
+// A real throttle stick has no spring. A gamepad stick does, so it always reads as an absolute position with hover in the middle.
+const holdsThrottle = () => mode() === 'manual' && settings.throttle === 'hold' && !padConnected;
+function showGear() { const manual = mode() === 'manual'; document.querySelectorAll('[data-gear]').forEach((b, i) => { b.setAttribute('aria-pressed', String(i === settings.gear)); b.querySelector('small').textContent = manual ? `추력 ${Math.round(gears[i].power * 100)}%` : `${Math.round(gears[i].speed * 3.6)} km/h`; }); $('gear-title').textContent = manual ? '추력 제한' : '속도 단계'; }
+function setGear(next) { const gear = Math.max(0, Math.min(2, next)); if (gear === settings.gear)
+    return; settings.gear = gear; saveSettings(); if (!running)
+    topGear = gear;
+else if (gear > topGear)
+    topGear = gear; showGear(); showBest(); const g = gears[gear]; notice(mode() === 'manual' ? `${g.letter} · 추력 제한 ${Math.round(g.power * 100)}%` : `${g.letter} ${g.name} · 최고 ${Math.round(g.speed * 3.6)} km/h`); }
 function showBest() { $('best').textContent = bests[bestKey()] ? formatTime(bests[bestKey()]) : '첫 기록을 만들어보세요'; }
 function notice(text) { $('notice').textContent = text; noticeUntil = performance.now() + 2200; }
 function progress() { $('gate-progress').innerHTML = course === 'race' ? gates.map((_, i) => `<span class="${i < gate ? 'done' : i === gate ? 'active' : ''}">${i < gate ? '✓' : i + 1}</span>`).join('') : ''; gateViews.forEach((g, i) => { g.visible = course === 'race'; const color = i < gate ? 0x779d72 : i === gate ? 0xd4f48d : 0xd9deca; for (let j = 0; j < 4; j++)
@@ -46250,7 +46339,8 @@ function applyCourse() {
 }
 // The shadow area is small, so in free flight it travels with the drone in coarse steps to avoid shimmering edges.
 function followSun(x, z) { const free = course === 'free', sx = free ? Math.round(x / 10) * 10 : 0, sz = free ? Math.round(z / 10) * 10 : 0; sun.target.position.set(sx, 0, sz); sun.position.copy(sunOffset).multiplyScalar(free ? 3 : 1).add(sun.target.position); sun.target.updateMatrixWorld(); }
-function reset(start = false) { running = start; started = start; paused = false; time = 0; crashes = 0; gate = 0; hover = 0; cooldown = 0; yaw = 0; pitch = 0; roll = 0; keys.clear(); touch = { pitch: 0, roll: 0, yaw: 0, lift: 0 }; rigid.setTranslation({ x: 0, y: .3, z: 7 }, true); rigid.setLinvel({ x: 0, y: 0, z: 0 }, true); previous = { x: 0, y: .3, z: 7 }; $('result').classList.add('hidden'); $('start').textContent = start ? '다시 시작 ↗' : '비행 시작 ↗'; $('pause').textContent = 'Ⅱ 일시정지'; $('flight-status').textContent = start ? 'FLIGHT IN PROGRESS' : 'READY TO FLY'; $('notice').textContent = ''; applyCourse(); progress(); showBest(); }
+function reset(start = false) { running = start; started = start; paused = false; time = 0; crashes = 0; gate = 0; hover = 0; cooldown = 0; yaw = 0; pitch = 0; roll = 0; attitude.identity(); bodyRate.set(0, 0, 0); viewYaw = 0; topGear = settings.gear; throttle = -1; keys.clear(); for (const key of ['pitch', 'roll', 'yaw', 'lift'])
+    keyStick[key] = 0; touch = { pitch: 0, roll: 0, yaw: 0, lift: 0 }; document.querySelectorAll('.touch-stick').forEach(s => s.dispatchEvent(new Event('recenter'))); rigid.setLinearDamping(mode() === 'beginner' ? ASSIST_DAMPING : ACRO_DAMPING); showGear(); rigid.setTranslation({ x: 0, y: .3, z: 7 }, true); rigid.setLinvel({ x: 0, y: 0, z: 0 }, true); previous = { x: 0, y: .3, z: 7 }; $('result').classList.add('hidden'); $('start').textContent = start ? '다시 시작 ↗' : '비행 시작 ↗'; $('pause').textContent = 'Ⅱ 일시정지'; $('flight-status').textContent = start ? 'FLIGHT IN PROGRESS' : 'READY TO FLY'; $('notice').textContent = ''; applyCourse(); progress(); showBest(); }
 function complete() { running = false; let fresh = false; if (course === 'race' && (!bests[bestKey()] || time < bests[bestKey()])) {
     bests[bestKey()] = time;
     fresh = true;
@@ -46271,8 +46361,14 @@ for (const id of ['help', 'settings'])
     $(id).onclick = () => { if (running && !paused)
         togglePause(); $('dialog').showModal(); };
 $('close-dialog').onclick = () => $('dialog').close();
-$('sensitivity').oninput = () => { sensitivity = +$('sensitivity').value; $('sens-value').textContent = sensitivity.toFixed(1); };
-$('deadzone').oninput = () => { deadzone = +$('deadzone').value; $('dead-value').textContent = deadzone.toFixed(2); };
+const sensitivityInput = $('sensitivity'), deadzoneInput = $('deadzone'), throttleInput = $('throttle-mode');
+function showSettings() { sensitivityInput.value = String(settings.sensitivity); deadzoneInput.value = String(settings.deadzone); throttleInput.value = settings.throttle; $('sens-value').textContent = settings.sensitivity.toFixed(1); $('dead-value').textContent = settings.deadzone.toFixed(2); }
+showSettings();
+sensitivityInput.oninput = () => { settings.sensitivity = +sensitivityInput.value; showSettings(); saveSettings(); };
+deadzoneInput.oninput = () => { settings.deadzone = +deadzoneInput.value; showSettings(); saveSettings(); };
+throttleInput.onchange = () => { settings.throttle = throttleInput.value === 'spring' ? 'spring' : 'hold'; saveSettings(); if (mode() === 'manual')
+    reset(); };
+document.querySelectorAll('[data-gear]').forEach((b, i) => b.onclick = () => { setGear(i); b.blur(); });
 window.addEventListener('keydown', e => { if (!$('dialog').open && !['INPUT', 'SELECT'].includes(e.target.tagName)) {
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code))
         e.preventDefault();
@@ -46282,6 +46378,9 @@ window.addEventListener('keydown', e => { if (!$('dialog').open && !['INPUT', 'S
             reset(true);
         if (e.code === 'KeyV')
             $('camera').click();
+        const gearKey = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code.replace('Numpad', 'Digit'));
+        if (gearKey >= 0)
+            setGear(gearKey);
         if (e.code === 'Escape')
             togglePause();
         if (e.code === 'Space' && !started)
@@ -46299,18 +46398,34 @@ if (matchMedia('(pointer: coarse)').matches) {
         stick.className = `touch-stick touch-${side}`;
         stick.setAttribute('aria-label', side === 'left' ? '추력과 회전 스틱' : '전후좌우 기울기 스틱');
         viewport.append(stick);
-        const move = (e) => { const r = stick.getBoundingClientRect(); const x = Math.max(-1, Math.min(1, (e.clientX - r.left - r.width / 2) / 35)), y = Math.max(-1, Math.min(1, (e.clientY - r.top - r.height / 2) / 35)); stick.style.setProperty('--x', `${x * 28}px`); stick.style.setProperty('--y', `${y * 28}px`); if (side === 'left') {
+        let grab = 0;
+        const knob = (x, y) => { stick.style.setProperty('--x', `${x * 28}px`); stick.style.setProperty('--y', `${y * 28}px`); };
+        const rest = () => knob(0, side === 'left' && holdsThrottle() ? -throttle : 0);
+        stick.addEventListener('recenter', rest);
+        const move = (e) => { const r = stick.getBoundingClientRect(); const x = Math.max(-1, Math.min(1, (e.clientX - r.left - r.width / 2) / 35)), y = Math.max(-1, Math.min(1, (e.clientY - r.top - r.height / 2) / 35)); if (side === 'left') {
             touch.yaw = x;
-            touch.lift = -y;
+            if (holdsThrottle()) {
+                const drag = (e.clientY - r.top - r.height / 2) / 35;
+                if (e.type === 'pointerdown')
+                    grab = throttle + drag;
+                if (running && !paused)
+                    throttle = Math.max(-1, Math.min(1, grab - drag));
+                knob(x, -throttle);
+            }
+            else {
+                touch.lift = -y;
+                knob(x, y);
+            }
         }
         else {
             touch.roll = x;
             touch.pitch = y;
+            knob(x, y);
         } };
         stick.onpointerdown = e => { stick.setPointerCapture(e.pointerId); move(e); };
         stick.onpointermove = e => { if (stick.hasPointerCapture(e.pointerId))
             move(e); };
-        const release = () => { stick.style.setProperty('--x', '0px'); stick.style.setProperty('--y', '0px'); if (side === 'left') {
+        const release = () => { rest(); if (side === 'left') {
             touch.yaw = 0;
             touch.lift = 0;
         }
@@ -46322,28 +46437,63 @@ if (matchMedia('(pointer: coarse)').matches) {
         stick.onpointercancel = release;
     }
 }
-function readInput() { const pad = Array.from(navigator.getGamepads?.() ?? []).find(p => p?.connected); const k = (code) => keys.has(code) ? 1 : 0; input.pitch = k('KeyS') - k('KeyW') + touch.pitch + (pad ? axis(pad.axes[3] ?? 0, deadzone) : 0); input.roll = k('KeyD') - k('KeyA') + touch.roll + (pad ? axis(pad.axes[2] ?? 0, deadzone) : 0); input.yaw = k('ArrowRight') - k('ArrowLeft') + touch.yaw + (pad ? axis(pad.axes[0] ?? 0, deadzone) : 0); input.lift = k('ArrowUp') - k('ArrowDown') + touch.lift - (pad ? axis(pad.axes[1] ?? 0, deadzone) : 0); for (const key of ['pitch', 'roll', 'yaw', 'lift'])
-    input[key] = MathUtils.clamp(input[key], -1, 1); $('input-state').textContent = pad ? 'GAMEPAD CONNECTED' : matchMedia('(pointer: coarse)').matches ? 'TOUCH CONTROLS' : 'KEYBOARD'; }
-const orientation = new Quaternion(), euler = new Euler(0, 0, 0, 'YXZ');
+function readInput(dt) {
+    const pad = Array.from(navigator.getGamepads?.() ?? []).find(p => p?.connected);
+    padConnected = !!pad;
+    const k = (code) => keys.has(code) ? 1 : 0, stick = (i) => pad ? axis(pad.axes[i] ?? 0, settings.deadzone) : 0;
+    const manual = mode() === 'manual', hold = holdsThrottle(), reach = manual ? .6 : 1, lift = k('ArrowUp') - k('ArrowDown');
+    // ACRO turns fast at full stick, so keys only push the stick part of the way.
+    keyStick.pitch = easeStick(keyStick.pitch, (k('KeyS') - k('KeyW')) * reach, dt);
+    keyStick.roll = easeStick(keyStick.roll, (k('KeyD') - k('KeyA')) * reach, dt);
+    keyStick.yaw = easeStick(keyStick.yaw, (k('ArrowRight') - k('ArrowLeft')) * reach, dt);
+    keyStick.lift = hold ? 0 : easeStick(keyStick.lift, lift, dt);
+    if (hold && running && !paused)
+        throttle = holdThrottle(throttle, lift, dt);
+    input.pitch = keyStick.pitch + touch.pitch + stick(3);
+    input.roll = keyStick.roll + touch.roll + stick(2);
+    input.yaw = keyStick.yaw + touch.yaw + stick(0);
+    input.lift = hold ? throttle : keyStick.lift + touch.lift - stick(1);
+    for (const key of ['pitch', 'roll', 'yaw', 'lift'])
+        input[key] = MathUtils.clamp(input[key], -1, 1);
+    const down = !!pad?.buttons[4]?.pressed, up = !!pad?.buttons[5]?.pressed;
+    if ((down || up) && !padGearButton && !$('dialog').open)
+        setGear(settings.gear + (up ? 1 : -1));
+    padGearButton = down || up;
+    $('input-state').textContent = pad ? 'GAMEPAD CONNECTED' : matchMedia('(pointer: coarse)').matches ? 'TOUCH CONTROLS' : 'KEYBOARD';
+    $('stick-left').style.transform = `translate(${input.yaw * 17}px,${-input.lift * 17}px)`;
+    $('stick-right').style.transform = `translate(${input.roll * 17}px,${input.pitch * 17}px)`;
+    $('throttle-value').textContent = manual ? `스로틀 ${throttlePercent(input.lift)}%` : '상승 · 회전';
+}
 function step(dt) {
     if (!running || paused)
         return;
     time += dt;
     cooldown = Math.max(0, cooldown - dt);
-    yaw -= input.yaw * 1.65 * sensitivity * dt;
-    const beginner = mode() === 'beginner';
-    if (beginner) {
-        pitch = MathUtils.damp(pitch, input.pitch * .4 * sensitivity, 5, dt);
-        roll = MathUtils.damp(roll, -input.roll * .4 * sensitivity, 5, dt);
+    const vel = rigid.linvel(), gear = gears[settings.gear], sensitivity = settings.sensitivity;
+    let thrust;
+    if (mode() === 'beginner') {
+        yaw -= expo(input.yaw) * gear.yawRate * Math.PI / 180 * sensitivity * dt;
+        const want = assist(input, vel, yaw, gear, sensitivity);
+        pitch = MathUtils.damp(pitch, want.pitch, 7, dt);
+        roll = MathUtils.damp(roll, want.roll, 7, dt);
+        attitude.setFromEuler(euler.set(pitch, yaw, roll, 'YXZ'));
+        up.set(0, 1, 0).applyQuaternion(attitude);
+        thrust = want.vertical / Math.max(.3, up.y);
     }
-    else {
-        pitch += input.pitch * 1.7 * sensitivity * dt;
-        roll -= input.roll * 1.7 * sensitivity * dt;
+    else { // ACRO turns around the drone's own axes, so flips and rolls behave the same at any attitude.
+        const want = acroRates(input, sensitivity);
+        bodyRate.set(MathUtils.damp(bodyRate.x, want.x, 18, dt), MathUtils.damp(bodyRate.y, want.y, 18, dt), MathUtils.damp(bodyRate.z, want.z, 18, dt));
+        const angle = bodyRate.length() * dt;
+        if (angle > 0)
+            attitude.multiply(turn.setFromAxisAngle(nose.copy(bodyRate).normalize(), angle)).normalize();
+        up.set(0, 1, 0).applyQuaternion(attitude);
+        thrust = acroThrust(input.lift, gear);
+        // The chase camera follows the nose, but keeps its heading while the drone is steep or upside down.
+        if (up.y > .25) {
+            nose.set(0, 0, -1).applyQuaternion(attitude);
+            yaw = Math.atan2(-nose.x, -nose.z);
+        }
     }
-    orientation.setFromEuler(euler.set(pitch, yaw, roll, 'YXZ'));
-    const vel = rigid.linvel();
-    const up = new Vector3(0, 1, 0).applyQuaternion(orientation);
-    const thrust = beginner ? Math.max(0, (9.81 + input.lift * 9 - vel.y * 2.4) / Math.max(.3, up.y)) : Math.max(0, 9.81 + input.lift * 11);
     rigid.resetForces(true);
     rigid.addForce({ x: up.x * thrust * .8, y: up.y * thrust * .8, z: up.z * thrust * .8 }, true);
     const beforeSpeed = Math.hypot(vel.x, vel.y, vel.z);
@@ -46367,7 +46517,11 @@ function step(dt) {
         crashes++;
         rigid.setTranslation({ x: 0, y: 2, z: 7 }, true);
         rigid.setLinvel({ x: 0, y: 0, z: 0 }, true);
-        pitch = roll = yaw = 0;
+        pitch = roll = yaw = viewYaw = 0;
+        attitude.identity();
+        bodyRate.set(0, 0, 0);
+        throttle = holdsThrottle() ? 0 : throttle;
+        document.querySelector('.touch-left')?.dispatchEvent(new Event('recenter'));
         previous = { x: 0, y: 2, z: 7 };
         notice('연습장으로 돌아왔습니다');
         return;
@@ -46405,7 +46559,7 @@ function frame(now) {
     requestAnimationFrame(frame);
     const dt = Math.min((now - last) / 1000, .1);
     last = now;
-    readInput();
+    readInput(dt);
     accumulator += dt;
     while (accumulator >= 1 / 120) {
         step(1 / 120);
@@ -46413,16 +46567,17 @@ function frame(now) {
     }
     const p = rigid.translation(), v = rigid.linvel();
     drone.position.set(p.x, p.y, p.z);
-    drone.quaternion.copy(orientation.setFromEuler(euler.set(pitch, yaw, roll, 'YXZ')));
+    drone.quaternion.copy(attitude);
+    viewYaw = mode() === 'beginner' ? yaw : viewYaw + Math.atan2(Math.sin(yaw - viewYaw), Math.cos(yaw - viewYaw)) * (1 - Math.exp(-dt * 8));
     drone.visible = !fpv;
     if (fpv) {
-        camera.position.copy(drone.position).add(new Vector3(0, .12, -0.2).applyQuaternion(orientation));
-        camera.quaternion.copy(orientation);
+        camera.position.copy(drone.position).add(new Vector3(0, .12, -0.2).applyQuaternion(attitude));
+        camera.quaternion.copy(attitude);
     }
     else if (started) {
-        wanted.set(0, 4.5, 9).applyAxisAngle(new Vector3(0, 1, 0), yaw).add(drone.position);
+        wanted.set(0, 4.5, 9).applyAxisAngle(new Vector3(0, 1, 0), viewYaw).add(drone.position);
         camera.position.lerp(wanted, 1 - Math.exp(-dt * 3));
-        look.copy(drone.position).add(new Vector3(0, 1, -4).applyAxisAngle(new Vector3(0, 1, 0), yaw));
+        look.copy(drone.position).add(new Vector3(0, 1, -4).applyAxisAngle(new Vector3(0, 1, 0), viewYaw));
         keepCameraClear();
         camera.lookAt(look);
     }
