@@ -1,12 +1,226 @@
-<!doctype html><html lang="ko"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="theme-color" content="#101916"/><title>DRIFT — 드론 트레이닝</title>  <script type="module" crossorigin src="./assets/index-CxaX5rgb.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-BsmK62vL.css">
-</head><body><div id="app">
-<header><a class="brand" href="./">◈ <b>DRIFT</b><span>DRONE TRAINING LAB</span></a><div class="header-right"><span class="live-dot"></span> FLIGHT SIMULATOR <button id="help" aria-label="조작 도움말">?</button></div></header>
-<main><section class="intro"><div><div class="eyebrow">FLIGHT PRACTICE / FIELD 01</div><h1>작은 움직임, <em>완벽한 비행.</em></h1><p>스틱의 감각을 익히고, 나만의 비행 라인을 만들어보세요.</p></div><div class="weather"><span>◎</span><div>맑음 · 무풍<small>TRAINING CONDITIONS</small></div></div></section>
-<div class="toolbar"><div class="tabs"><button data-course="free">자유 비행</button><button data-course="hover">정지 비행</button><button data-course="race" class="selected">게이트 레이싱</button><button data-course="challenge">단계 챌린지</button></div><div class="tools"><label>조종 모드 <select id="mode"><option value="beginner">입문 · 수평 보조</option><option value="manual">수동 · ACRO</option></select></label><button id="settings">⚙ 설정</button></div></div>
-<div class="tier-bar hidden" id="tier-bar"><div class="tier-head"><span class="section-label">DIFFICULTY STAGE</span><span id="tier-summary"></span></div><div class="tier-list" id="tier-list"></div></div>
-<section class="viewport" id="viewport"><div id="scene"></div><canvas class="fpv-hud" id="fpv-hud" aria-hidden="true"></canvas><div class="damage-flash" id="damage-flash"></div><div class="scene-top"><span class="location">↗ &nbsp; <span id="location">GREENFIELD / 연습장 01</span></span><span id="input-state">KEYBOARD</span></div><div class="objective"><span class="tag" id="mission-tag">TRAINING MISSION</span><h2 id="mission">게이트를 순서대로 통과하세요</h2><p id="mission-detail">빛나는 게이트를 따라 비행하세요 · 총 6개</p></div><div class="gate-progress" id="gate-progress"></div><div class="minimap-panel hidden" id="minimap-panel"><canvas id="minimap" title="구역 점을 클릭해 바로 이동"></canvas><select id="teleport" aria-label="자유 비행 구역 빠른 이동"></select></div><div class="center-mark">+</div><div class="notice" id="notice" role="status" aria-live="polite"></div><div class="view-switch"><button id="camera">◉ &nbsp; 외부 시점 <kbd>V</kbd></button><button id="pause">Ⅱ 일시정지</button><button id="mute" aria-label="사운드 음소거 토글">🔊 소리 <kbd>M</kbd></button></div><div class="gear" role="group" aria-labelledby="gear-title"><span id="gear-title">속도 단계</span><div><button data-gear="0"><b>C</b><small></small></button><button data-gear="1"><b>N</b><small></small></button><button data-gear="2"><b>S</b><small></small></button></div></div><div class="stick-monitor" aria-hidden="true"><div><i><b id="stick-left"></b></i><span id="throttle-value">상승 · 회전</span></div><div><i><b id="stick-right"></b></i><span>전후 · 좌우</span></div></div><div class="flight-status"><span class="live-dot"></span><span id="flight-status">READY TO FLY</span></div><div class="telemetry"><div><small>속도 <span>KM/H</span></small><strong id="speed">00.0</strong></div><div><small>고도 <span>M</span></small><strong id="altitude">0.2</strong></div><div><small>비행 시간</small><strong id="timer">00:00.0</strong></div><div><small>충돌</small><strong id="crashes">0<span> 회</span></strong></div><div id="hp-wrap" class="hp-wrap hidden"><small>체력 <span id="hp-badge">HP</span></small><strong id="hp-value">100</strong><div class="hp-bar"><i id="hp-fill"></i></div></div></div><button class="start" id="start">비행 시작 <span>↗</span></button><div class="result hidden" id="result"><span class="tag" id="result-tag">FLIGHT COMPLETE</span><h2 id="result-title">멋진 비행이었어요.</h2><p id="result-text"></p><div class="result-actions"><button id="again">다시 도전 ↗</button><button id="next-tier" class="secondary hidden">다음 단계 ↗</button></div></div><div class="loading" id="loading">비행장을 준비하고 있습니다…</div></section>
-<section class="bottom"><div class="control-guide"><span class="section-label">FLIGHT CONTROLS</span><div><kbd>W</kbd><kbd>S</kbd><span>전진 / 후진</span></div><div><kbd>A</kbd><kbd>D</kbd><span>좌우 기울기</span></div><div><kbd>↑</kbd><kbd>↓</kbd><span>상승 / 하강</span></div><div><kbd>←</kbd><kbd>→</kbd><span>방향 회전</span></div><div><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><span>속도 단계</span></div><div><kbd>R</kbd><span>재시작</span></div></div><div class="best"><span>↗ PERSONAL BEST</span><b id="best">첫 기록을 만들어보세요</b></div></section><footer><span>천천히 이륙하고, 부드럽게 회전하세요.</span><span>연습이 더 나은 비행을 만듭니다. &nbsp; DRIFT © 2026</span></footer></main>
-<dialog id="dialog"><button id="close-dialog" class="close" aria-label="닫기">×</button><span class="eyebrow">FLIGHT SETTINGS</span><h2>나에게 맞는 조종감</h2><label class="setting">조종 감도 <input id="sensitivity" type="range" min="0.3" max="1.7" step="0.1" value="1"/><output id="sens-value">1.0</output></label><label class="setting">스틱 데드존 <input id="deadzone" type="range" min="0.02" max="0.3" step="0.01" value="0.08"/><output id="dead-value">0.08</output></label><label class="setting">FPV 카메라 각도 <input id="fpv-tilt" type="range" min="0" max="35" step="1" value="15"/><output id="tilt-value">15°</output></label><label class="setting">수동 모드 스로틀 <select id="throttle-mode"><option value="hold">놓은 위치 유지 · 실제 조종기</option><option value="spring">놓으면 중간(호버) · 쉬움</option></select></label><label class="setting setting-toggle">연습용 무적 모드 <input id="invincible" type="checkbox"/><span>단계 챌린지 피해 무시</span></label><p>게임패드: 왼쪽 스틱은 추력·방향 회전, 오른쪽 스틱은 피치·롤, LB/RB는 속도 단계입니다. 스프링 스틱이라 수동 모드에서도 놓으면 호버 추력으로 돌아옵니다. 연결 후 버튼을 누르면 자동으로 인식합니다.</p><p>입문 모드는 스틱을 미는 만큼 속도가 나고, 놓으면 스스로 멈춰 제자리에 떠 있습니다. 수동 모드는 스틱이 회전 속도를 정하며, 놓아도 기울기를 유지합니다. 스로틀은 0%에서 시작하고 50%가 호버입니다.</p><p>속도 단계(C/N/S)는 입문 모드에서 최고 속도를, 수동 모드에서 최대 추력을 바꿉니다. 비행 중에도 바꿀 수 있고, 기록은 단계별로 저장됩니다.</p><p><b>키보드</b> W/S 피치 · A/D 롤 · ↑/↓ 추력 · ←/→ 요<br/>1/2/3 속도 단계 · V 시점 전환 · R 재시작 · Esc 일시정지<br/>터치 기기는 화면 양쪽 스틱으로 조종합니다.</p><small>이 시뮬레이터는 단순화된 비행 모델을 사용합니다. 실제 기체와 조종감이 다를 수 있습니다.</small></dialog></div></body></html>
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#101916" />
+  <title>DRIFT — 드론 트레이닝</title>
+  <script type="module" crossorigin src="./assets/index-DJYzAb3w.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/three-BpWZxRHf.js">
+  <link rel="modulepreload" crossorigin href="./assets/rapier-CKC5f6tm.js">
+  <link rel="modulepreload" crossorigin href="./assets/challenge-CZZOGor-.js">
+  <link rel="stylesheet" crossorigin href="./assets/index-DafeP5_R.css">
+</head>
+<body>
+  <div id="app">
+    <header>
+      <a class="brand" href="./">◈ <b>DRIFT</b><span>DRONE TRAINING LAB</span></a>
+      <div class="header-right">
+        <span class="live-dot"></span> FLIGHT SIMULATOR
+        <button id="help" aria-label="조작 도움말">?</button>
+      </div>
+    </header>
 
+    <main>
+      <section class="intro">
+        <div>
+          <div class="eyebrow">FLIGHT PRACTICE / FIELD 01</div>
+          <h1>작은 움직임, <em>완벽한 비행.</em></h1>
+          <p>스틱의 감각을 익히고, 나만의 비행 라인을 만들어보세요.</p>
+        </div>
+        <div class="weather">
+          <span>◎</span>
+          <div>
+            <span id="weather-title">맑음 · 무풍</span>
+            <small id="weather-sub">TRAINING CONDITIONS</small>
+          </div>
+        </div>
+      </section>
 
+      <div class="toolbar">
+        <div class="tabs">
+          <button data-course="free">자유 비행</button>
+          <button data-course="hover">정지 비행</button>
+          <button data-course="land">정밀 착륙</button>
+          <button data-course="race" class="selected">게이트 레이싱</button>
+          <button data-course="challenge">단계 챌린지</button>
+        </div>
+        <div class="tools">
+          <label>조종 모드
+            <select id="mode">
+              <option value="beginner">입문 · 수평 보조</option>
+              <option value="manual">수동 · ACRO</option>
+            </select>
+          </label>
+          <button id="settings">⚙ 설정</button>
+        </div>
+      </div>
+
+      <div class="tier-bar hidden" id="tier-bar">
+        <div class="tier-head">
+          <span class="section-label">DIFFICULTY STAGE</span>
+          <span id="tier-summary"></span>
+        </div>
+        <div class="tier-list" id="tier-list"></div>
+      </div>
+
+      <section class="viewport" id="viewport">
+        <div id="scene"></div>
+        <canvas class="fpv-hud" id="fpv-hud" aria-hidden="true"></canvas>
+        <div class="damage-flash" id="damage-flash"></div>
+
+        <div class="scene-top">
+          <span class="location">↗ &nbsp; <span id="location">GREENFIELD / 연습장 01</span></span>
+          <span id="input-state">KEYBOARD</span>
+        </div>
+
+        <div class="objective">
+          <span class="tag" id="mission-tag">TRAINING MISSION</span>
+          <h2 id="mission">게이트를 순서대로 통과하세요</h2>
+          <p id="mission-detail">빛나는 게이트를 따라 비행하세요 · 총 6개</p>
+        </div>
+
+        <div class="gate-progress" id="gate-progress"></div>
+
+        <div class="minimap-panel hidden" id="minimap-panel">
+          <canvas id="minimap" title="구역 점을 클릭해 바로 이동"></canvas>
+          <select id="teleport" aria-label="자유 비행 구역 빠른 이동"></select>
+        </div>
+
+        <div class="center-mark">+</div>
+        <div class="notice" id="notice" role="status" aria-live="polite"></div>
+
+        <div class="view-switch">
+          <button id="camera">◉ &nbsp; 외부 시점 <kbd>V</kbd></button>
+          <button id="autopilot" aria-pressed="false" aria-label="자동 비행 토글">🤖 자동 비행 <kbd>P</kbd></button>
+          <button id="pause">Ⅱ 일시정지</button>
+          <button id="mute" aria-label="사운드 음소거 토글">🔊 소리 <kbd>M</kbd></button>
+          <button id="fullscreen" aria-label="전체화면 전환">⛶ 전체화면</button>
+        </div>
+
+        <div class="gear" role="group" aria-labelledby="gear-title">
+          <span id="gear-title">속도 단계</span>
+          <div>
+            <button data-gear="0"><b>C</b><small></small></button>
+            <button data-gear="1"><b>N</b><small></small></button>
+            <button data-gear="2"><b>S</b><small></small></button>
+          </div>
+        </div>
+
+        <div class="stick-monitor" aria-hidden="true">
+          <div><i><b id="stick-left"></b></i><span id="throttle-value">상승 · 회전</span></div>
+          <div><i><b id="stick-right"></b></i><span>전후 · 좌우</span></div>
+        </div>
+
+        <div class="flight-status">
+          <span class="live-dot"></span>
+          <span id="flight-status">READY TO FLY</span>
+        </div>
+
+        <div class="telemetry">
+          <div><small>속도 <span>KM/H</span></small><strong id="speed">00.0</strong></div>
+          <div><small>고도 <span>M</span></small><strong id="altitude">0.2</strong></div>
+          <div><small>비행 시간</small><strong id="timer">00:00.0</strong></div>
+          <div><small>충돌</small><strong id="crashes">0<span> 회</span></strong></div>
+          <div id="hp-wrap" class="hp-wrap hidden">
+            <small>체력 <span id="hp-badge">HP</span></small>
+            <strong id="hp-value">100</strong>
+            <div class="hp-bar"><i id="hp-fill"></i></div>
+          </div>
+          <div id="bat-wrap" class="hp-wrap hidden">
+            <small>배터리 <span>%</span></small>
+            <strong id="bat-value">100</strong>
+            <div class="hp-bar"><i id="bat-fill"></i></div>
+          </div>
+        </div>
+
+        <button class="start" id="start">비행 시작 <span>↗</span></button>
+
+        <div class="result hidden" id="result">
+          <span class="tag" id="result-tag">FLIGHT COMPLETE</span>
+          <h2 id="result-title">멋진 비행이었어요.</h2>
+          <p id="result-text"></p>
+          <div class="result-actions">
+            <button id="again">다시 도전 ↗</button>
+            <button id="next-tier" class="secondary hidden">다음 단계 ↗</button>
+          </div>
+        </div>
+
+        <div class="loading" id="loading">비행장을 준비하고 있습니다…</div>
+      </section>
+
+      <section class="bottom">
+        <div class="control-guide">
+          <span class="section-label">FLIGHT CONTROLS</span>
+          <div><kbd>W</kbd><kbd>S</kbd><span>전진 / 후진</span></div>
+          <div><kbd>A</kbd><kbd>D</kbd><span>좌우 기울기</span></div>
+          <div><kbd>↑</kbd><kbd>↓</kbd><span>상승 / 하강</span></div>
+          <div><kbd>←</kbd><kbd>→</kbd><span>방향 회전</span></div>
+          <div><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><span>속도 단계</span></div>
+          <div><kbd>R</kbd><span>재시작</span></div>
+        </div>
+        <div class="touch-guide">왼쪽 스틱: 상승·회전 · 오른쪽 스틱: 전후·좌우 · 전체화면 버튼으로 넓게 비행하세요</div>
+        <div class="best">
+          <span>↗ PERSONAL BEST</span>
+          <b id="best">첫 기록을 만들어보세요</b>
+        </div>
+      </section>
+
+      <footer>
+        <span>천천히 이륙하고, 부드럽게 회전하세요.</span>
+        <span>연습이 더 나은 비행을 만듭니다. &nbsp; DRIFT © 2026</span>
+      </footer>
+    </main>
+
+    <dialog id="dialog">
+      <button id="close-dialog" class="close" aria-label="닫기">×</button>
+      <span class="eyebrow">FLIGHT SETTINGS</span>
+      <h2>나에게 맞는 조종감</h2>
+
+      <label class="setting">조종 감도
+        <input id="sensitivity" type="range" min="0.3" max="1.7" step="0.1" value="1" />
+        <output id="sens-value">1.0</output>
+      </label>
+      <label class="setting">스틱 데드존
+        <input id="deadzone" type="range" min="0.02" max="0.3" step="0.01" value="0.08" />
+        <output id="dead-value">0.08</output>
+      </label>
+      <label class="setting">FPV 카메라 각도
+        <input id="fpv-tilt" type="range" min="0" max="35" step="1" value="15" />
+        <output id="tilt-value">15°</output>
+      </label>
+      <label class="setting">수동 모드 스로틀
+        <select id="throttle-mode">
+          <option value="hold">놓은 위치 유지 · 실제 조종기</option>
+          <option value="spring">놓으면 중간(호버) · 쉬움</option>
+        </select>
+      </label>
+      <label class="setting">바람 환경
+        <select id="wind-mode">
+          <option value="calm">무풍 · 기본</option>
+          <option value="breeze">약풍 · 산들바람</option>
+          <option value="gust">강풍 · 돌풍 주의</option>
+        </select>
+      </label>
+      <label class="setting setting-toggle">배터리 잔량 모드
+        <input id="battery-mode" type="checkbox" />
+        <span>전력 소모·전압 저하 적용</span>
+      </label>
+      <label class="setting setting-toggle">화면 터치 스틱
+        <input id="touch-sticks" type="checkbox" />
+        <span>모바일·태블릿 조종 스틱 표시</span>
+      </label>
+      <label class="setting setting-toggle">연습용 무적 모드
+        <input id="invincible" type="checkbox" />
+        <span>단계 챌린지 피해 무시</span>
+      </label>
+
+      <p>게임패드: 왼쪽 스틱은 추력·방향 회전, 오른쪽 스틱은 피치·롤, LB/RB는 속도 단계입니다. 스프링 스틱이라 수동 모드에서도 놓으면 호버 추력으로 돌아옵니다. 연결 후 버튼을 누르면 자동으로 인식합니다.</p>
+      <p>입문 모드는 스틱을 미는 만큼 속도가 나고, 놓으면 스스로 멈춰 제자리에 떠 있습니다. 수동 모드는 스틱이 회전 속도를 정하며, 놓아도 기울기를 유지합니다. 스로틀은 0%에서 시작하고 50%가 호버입니다.</p>
+      <p>레이싱·챌린지에서 최고 기록을 세우면 다음 주행부터 반투명 <b>고스트 드론</b>이 함께 비행합니다.</p>
+      <p><b>키보드</b> W/S 피치 · A/D 롤 · ↑/↓ 추력 · ←/→ 요<br />1/2/3 속도 단계 · V 시점 전환 · P 자동 비행 · M 음소거 · R 재시작 · Esc 일시정지<br />터치 기기는 화면 양쪽 스틱으로 조종합니다.</p>
+      <small>이 시뮬레이터는 단순화된 비행 모델을 사용합니다. 실제 기체와 조종감이 다를 수 있습니다.</small>
+    </dialog>
+  </div>
+</body>
+</html>
