@@ -7,11 +7,11 @@
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <title>DRIFT — 드론 트레이닝</title>
-  <script type="module" crossorigin src="./assets/index-Cl6YZAnl.js"></script>
-  <link rel="modulepreload" crossorigin href="./assets/three-BpWZxRHf.js">
+  <script type="module" crossorigin src="./assets/index-n3EyrlO3.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/three-BKZ4ztr6.js">
   <link rel="modulepreload" crossorigin href="./assets/rapier-CKC5f6tm.js">
   <link rel="modulepreload" crossorigin href="./assets/challenge-DEPqcG7i.js">
-  <link rel="stylesheet" crossorigin href="./assets/index-DgzYsIMF.css">
+  <link rel="stylesheet" crossorigin href="./assets/index-HYjTgZy9.css">
 </head>
 <body>
   <div id="app">
@@ -54,6 +54,7 @@
               <option value="manual">수동 · ACRO</option>
             </select>
           </label>
+          <button id="codex">🏆 도감</button>
           <button id="settings">⚙ 설정</button>
         </div>
       </div>
@@ -218,6 +219,13 @@
           <option value="night">야간 · 네온 시티</option>
         </select>
       </label>
+      <label class="setting">날씨 효과
+        <select id="weather-kind">
+          <option value="clear">맑음 · 기본</option>
+          <option value="rain">비 · 빗줄기</option>
+          <option value="snow">눈 · 함박눈</option>
+        </select>
+      </label>
       <label class="setting">드론 기체
         <select id="drone-frame">
           <option value="balanced">표준 밸런스 · 속도 100% / 체력 100</option>
@@ -252,6 +260,22 @@
       <p>레이싱·챌린지에서 최고 기록을 세우면 다음 주행부터 반투명 <b>고스트 드론</b>이 함께 비행합니다.</p>
       <p><b>키보드</b> W/S 피치 · A/D 롤 · ↑/↓ 추력 · ←/→ 요<br />1/2/3 속도 단계 · F 반격 펄스(챌린지) · V 시점 전환 · P 자동 비행 · M 음소거 · R 재시작 · Esc 일시정지<br />터치 기기는 화면 양쪽 스틱으로 조종합니다.</p>
       <small>이 시뮬레이터는 단순화된 비행 모델을 사용합니다. 실제 기체와 조종감이 다를 수 있습니다.</small>
+    </dialog>
+
+    <dialog id="codex-dialog" class="codex-dialog">
+      <button id="close-codex" class="close" aria-label="닫기">×</button>
+      <span class="eyebrow">PILOT LOGBOOK</span>
+      <h2>탐험 도감 · 별점 · 배지</h2>
+      <p class="codex-summary" id="codex-summary"></p>
+
+      <h3>🗺️ 자유 비행 18개 구역 도감</h3>
+      <div class="codex-grid" id="codex-zones"></div>
+
+      <h3>⭐ 13단계 챌린지 별점</h3>
+      <div class="codex-grid codex-tiers" id="codex-tiers"></div>
+
+      <h3>🏆 도전과제 배지</h3>
+      <div class="badge-grid" id="codex-badges"></div>
     </dialog>
   </div>
 </body>
