@@ -22102,6 +22102,540 @@ class Scene extends Object3D {
 
 }
 
+/**
+ * Creates a texture directly from raw buffer data.
+ *
+ * The interpretation of the data depends on type and format: If the type is
+ * `UnsignedByteType`, a `Uint8Array` will be useful for addressing the
+ * texel data. If the format is `RGBAFormat`, data needs four values for
+ * one texel; Red, Green, Blue and Alpha (typically the opacity).
+ *
+ * @augments Texture
+ */
+class DataTexture extends Texture {
+
+	/**
+	 * Constructs a new data texture.
+	 *
+	 * @param {?TypedArray} [data=null] - The buffer data.
+	 * @param {number} [width=1] - The width of the texture.
+	 * @param {number} [height=1] - The height of the texture.
+	 * @param {number} [format=RGBAFormat] - The texture format.
+	 * @param {number} [type=UnsignedByteType] - The texture type.
+	 * @param {number} [mapping=Texture.DEFAULT_MAPPING] - The texture mapping.
+	 * @param {number} [wrapS=ClampToEdgeWrapping] - The wrapS value.
+	 * @param {number} [wrapT=ClampToEdgeWrapping] - The wrapT value.
+	 * @param {number} [magFilter=NearestFilter] - The mag filter value.
+	 * @param {number} [minFilter=NearestFilter] - The min filter value.
+	 * @param {number} [anisotropy=Texture.DEFAULT_ANISOTROPY] - The anisotropy value.
+	 * @param {string} [colorSpace=NoColorSpace] - The color space.
+	 */
+	constructor( data = null, width = 1, height = 1, format, type, mapping, wrapS, wrapT, magFilter = NearestFilter, minFilter = NearestFilter, anisotropy, colorSpace ) {
+
+		super( null, mapping, wrapS, wrapT, magFilter, minFilter, format, type, anisotropy, colorSpace );
+
+		/**
+		 * This flag can be used for type testing.
+		 *
+		 * @type {boolean}
+		 * @readonly
+		 * @default true
+		 */
+		this.isDataTexture = true;
+
+		/**
+		 * The image definition of a data texture.
+		 *
+		 * @type {{data:TypedArray,width:number,height:number}}
+		 */
+		this.image = { data: data, width: width, height: height };
+
+		/**
+		 * Whether to generate mipmaps (if possible) for a texture.
+		 *
+		 * Overwritten and set to `false` by default.
+		 *
+		 * @type {boolean}
+		 * @default false
+		 */
+		this.generateMipmaps = false;
+
+		/**
+		 * If set to `true`, the texture is flipped along the vertical axis when
+		 * uploaded to the GPU.
+		 *
+		 * Overwritten and set to `false` by default.
+		 *
+		 * @type {boolean}
+		 * @default false
+		 */
+		this.flipY = false;
+
+		/**
+		 * Specifies the alignment requirements for the start of each pixel row in memory.
+		 *
+		 * Overwritten and set to `1` by default.
+		 *
+		 * @type {boolean}
+		 * @default 1
+		 */
+		this.unpackAlignment = 1;
+
+	}
+
+}
+
+/**
+ * An instanced version of a buffer attribute.
+ *
+ * @augments BufferAttribute
+ */
+class InstancedBufferAttribute extends BufferAttribute {
+
+	/**
+	 * Constructs a new instanced buffer attribute.
+	 *
+	 * @param {TypedArray} array - The array holding the attribute data.
+	 * @param {number} itemSize - The item size.
+	 * @param {boolean} [normalized=false] - Whether the data are normalized or not.
+	 * @param {number} [meshPerAttribute=1] - How often a value of this buffer attribute should be repeated.
+	 */
+	constructor( array, itemSize, normalized, meshPerAttribute = 1 ) {
+
+		super( array, itemSize, normalized );
+
+		/**
+		 * This flag can be used for type testing.
+		 *
+		 * @type {boolean}
+		 * @readonly
+		 * @default true
+		 */
+		this.isInstancedBufferAttribute = true;
+
+		/**
+		 * Defines how often a value of this buffer attribute should be repeated. A
+		 * value of one means that each value of the instanced attribute is used for
+		 * a single instance. A value of two means that each value is used for two
+		 * consecutive instances (and so on).
+		 *
+		 * @type {number}
+		 * @default 1
+		 */
+		this.meshPerAttribute = meshPerAttribute;
+
+	}
+
+	copy( source ) {
+
+		super.copy( source );
+
+		this.meshPerAttribute = source.meshPerAttribute;
+
+		return this;
+
+	}
+
+	toJSON() {
+
+		const data = super.toJSON();
+
+		data.meshPerAttribute = this.meshPerAttribute;
+
+		data.isInstancedBufferAttribute = true;
+
+		return data;
+
+	}
+
+}
+
+const _instanceLocalMatrix = /*@__PURE__*/ new Matrix4();
+const _instanceWorldMatrix = /*@__PURE__*/ new Matrix4();
+
+const _instanceIntersects = [];
+
+const _box3 = /*@__PURE__*/ new Box3();
+const _identity = /*@__PURE__*/ new Matrix4();
+const _mesh$1 = /*@__PURE__*/ new Mesh();
+const _sphere$4 = /*@__PURE__*/ new Sphere();
+
+/**
+ * A special version of a mesh with instanced rendering support. Use
+ * this class if you have to render a large number of objects with the same
+ * geometry and material(s) but with different world transformations. The usage
+ * of 'InstancedMesh' will help you to reduce the number of draw calls and thus
+ * improve the overall rendering performance in your application.
+ *
+ * @augments Mesh
+ */
+class InstancedMesh extends Mesh {
+
+	/**
+	 * Constructs a new instanced mesh.
+	 *
+	 * @param {BufferGeometry} [geometry] - The mesh geometry.
+	 * @param {Material|Array<Material>} [material] - The mesh material.
+	 * @param {number} count - The number of instances.
+	 */
+	constructor( geometry, material, count ) {
+
+		super( geometry, material );
+
+		/**
+		 * This flag can be used for type testing.
+		 *
+		 * @type {boolean}
+		 * @readonly
+		 * @default true
+		 */
+		this.isInstancedMesh = true;
+
+		/**
+		 * Represents the local transformation of all instances. You have to set its
+		 * {@link BufferAttribute#needsUpdate} flag to true if you modify instanced data
+		 * via {@link InstancedMesh#setMatrixAt}.
+		 *
+		 * @type {InstancedBufferAttribute}
+		 */
+		this.instanceMatrix = new InstancedBufferAttribute( new Float32Array( count * 16 ), 16 );
+
+		/**
+		 * Represents the color of all instances. You have to set its
+		 * {@link BufferAttribute#needsUpdate} flag to true if you modify instanced data
+		 * via {@link InstancedMesh#setColorAt}.
+		 *
+		 * @type {?InstancedBufferAttribute}
+		 * @default null
+		 */
+		this.instanceColor = null;
+
+		/**
+		 * Represents the morph target weights of all instances. You have to set its
+		 * {@link Texture#needsUpdate} flag to true if you modify instanced data
+		 * via {@link InstancedMesh#setMorphAt}.
+		 *
+		 * @type {?DataTexture}
+		 * @default null
+		 */
+		this.morphTexture = null;
+
+		/**
+		 * The number of instances.
+		 *
+		 * @type {number}
+		 */
+		this.count = count;
+
+		/**
+		 * The bounding box of the instanced mesh. Can be computed via {@link InstancedMesh#computeBoundingBox}.
+		 *
+		 * @type {?Box3}
+		 * @default null
+		 */
+		this.boundingBox = null;
+
+		/**
+		 * The bounding sphere of the instanced mesh. Can be computed via {@link InstancedMesh#computeBoundingSphere}.
+		 *
+		 * @type {?Sphere}
+		 * @default null
+		 */
+		this.boundingSphere = null;
+
+		for ( let i = 0; i < count; i ++ ) {
+
+			this.setMatrixAt( i, _identity );
+
+		}
+
+	}
+
+	/**
+	 * Computes the bounding box of the instanced mesh, and updates {@link InstancedMesh#boundingBox}.
+	 * The bounding box is not automatically computed by the engine; this method must be called by your app.
+	 * You may need to recompute the bounding box if an instance is transformed via {@link InstancedMesh#setMatrixAt}.
+	 */
+	computeBoundingBox() {
+
+		const geometry = this.geometry;
+		const count = this.count;
+
+		if ( this.boundingBox === null ) {
+
+			this.boundingBox = new Box3();
+
+		}
+
+		if ( geometry.boundingBox === null ) {
+
+			geometry.computeBoundingBox();
+
+		}
+
+		this.boundingBox.makeEmpty();
+
+		for ( let i = 0; i < count; i ++ ) {
+
+			this.getMatrixAt( i, _instanceLocalMatrix );
+
+			_box3.copy( geometry.boundingBox ).applyMatrix4( _instanceLocalMatrix );
+
+			this.boundingBox.union( _box3 );
+
+		}
+
+	}
+
+	/**
+	 * Computes the bounding sphere of the instanced mesh, and updates {@link InstancedMesh#boundingSphere}
+	 * The engine automatically computes the bounding sphere when it is needed, e.g., for ray casting or view frustum culling.
+	 * You may need to recompute the bounding sphere if an instance is transformed via {@link InstancedMesh#setMatrixAt}.
+	 */
+	computeBoundingSphere() {
+
+		const geometry = this.geometry;
+		const count = this.count;
+
+		if ( this.boundingSphere === null ) {
+
+			this.boundingSphere = new Sphere();
+
+		}
+
+		if ( geometry.boundingSphere === null ) {
+
+			geometry.computeBoundingSphere();
+
+		}
+
+		this.boundingSphere.makeEmpty();
+
+		for ( let i = 0; i < count; i ++ ) {
+
+			this.getMatrixAt( i, _instanceLocalMatrix );
+
+			_sphere$4.copy( geometry.boundingSphere ).applyMatrix4( _instanceLocalMatrix );
+
+			this.boundingSphere.union( _sphere$4 );
+
+		}
+
+	}
+
+	copy( source, recursive ) {
+
+		super.copy( source, recursive );
+
+		this.instanceMatrix.copy( source.instanceMatrix );
+
+		if ( source.morphTexture !== null ) this.morphTexture = source.morphTexture.clone();
+		if ( source.instanceColor !== null ) this.instanceColor = source.instanceColor.clone();
+
+		this.count = source.count;
+
+		if ( source.boundingBox !== null ) this.boundingBox = source.boundingBox.clone();
+		if ( source.boundingSphere !== null ) this.boundingSphere = source.boundingSphere.clone();
+
+		return this;
+
+	}
+
+	/**
+	 * Gets the color of the defined instance.
+	 *
+	 * @param {number} index - The instance index.
+	 * @param {Color} color - The target object that is used to store the method's result.
+	 */
+	getColorAt( index, color ) {
+
+		color.fromArray( this.instanceColor.array, index * 3 );
+
+	}
+
+	/**
+	 * Gets the local transformation matrix of the defined instance.
+	 *
+	 * @param {number} index - The instance index.
+	 * @param {Matrix4} matrix - The target object that is used to store the method's result.
+	 */
+	getMatrixAt( index, matrix ) {
+
+		matrix.fromArray( this.instanceMatrix.array, index * 16 );
+
+	}
+
+	/**
+	 * Gets the morph target weights of the defined instance.
+	 *
+	 * @param {number} index - The instance index.
+	 * @param {Mesh} object - The target object that is used to store the method's result.
+	 */
+	getMorphAt( index, object ) {
+
+		const objectInfluences = object.morphTargetInfluences;
+
+		const array = this.morphTexture.source.data.data;
+
+		const len = objectInfluences.length + 1; // All influences + the baseInfluenceSum
+
+		const dataIndex = index * len + 1; // Skip the baseInfluenceSum at the beginning
+
+		for ( let i = 0; i < objectInfluences.length; i ++ ) {
+
+			objectInfluences[ i ] = array[ dataIndex + i ];
+
+		}
+
+	}
+
+	raycast( raycaster, intersects ) {
+
+		const matrixWorld = this.matrixWorld;
+		const raycastTimes = this.count;
+
+		_mesh$1.geometry = this.geometry;
+		_mesh$1.material = this.material;
+
+		if ( _mesh$1.material === undefined ) return;
+
+		// test with bounding sphere first
+
+		if ( this.boundingSphere === null ) this.computeBoundingSphere();
+
+		_sphere$4.copy( this.boundingSphere );
+		_sphere$4.applyMatrix4( matrixWorld );
+
+		if ( raycaster.ray.intersectsSphere( _sphere$4 ) === false ) return;
+
+		// now test each instance
+
+		for ( let instanceId = 0; instanceId < raycastTimes; instanceId ++ ) {
+
+			// calculate the world matrix for each instance
+
+			this.getMatrixAt( instanceId, _instanceLocalMatrix );
+
+			_instanceWorldMatrix.multiplyMatrices( matrixWorld, _instanceLocalMatrix );
+
+			// the mesh represents this single instance
+
+			_mesh$1.matrixWorld = _instanceWorldMatrix;
+
+			_mesh$1.raycast( raycaster, _instanceIntersects );
+
+			// process the result of raycast
+
+			for ( let i = 0, l = _instanceIntersects.length; i < l; i ++ ) {
+
+				const intersect = _instanceIntersects[ i ];
+				intersect.instanceId = instanceId;
+				intersect.object = this;
+				intersects.push( intersect );
+
+			}
+
+			_instanceIntersects.length = 0;
+
+		}
+
+	}
+
+	/**
+	 * Sets the given color to the defined instance. Make sure you set the `needsUpdate` flag of
+	 * {@link InstancedMesh#instanceColor} to `true` after updating all the colors.
+	 *
+	 * @param {number} index - The instance index.
+	 * @param {Color} color - The instance color.
+	 */
+	setColorAt( index, color ) {
+
+		if ( this.instanceColor === null ) {
+
+			this.instanceColor = new InstancedBufferAttribute( new Float32Array( this.instanceMatrix.count * 3 ).fill( 1 ), 3 );
+
+		}
+
+		color.toArray( this.instanceColor.array, index * 3 );
+
+	}
+
+	/**
+	 * Sets the given local transformation matrix to the defined instance. Make sure you set the `needsUpdate` flag of
+	 * {@link InstancedMesh#instanceMatrix} to `true` after updating all the colors.
+	 *
+	 * @param {number} index - The instance index.
+	 * @param {Matrix4} matrix - The local transformation.
+	 */
+	setMatrixAt( index, matrix ) {
+
+		matrix.toArray( this.instanceMatrix.array, index * 16 );
+
+	}
+
+	/**
+	 * Sets the morph target weights to the defined instance. Make sure you set the `needsUpdate` flag of
+	 * {@link InstancedMesh#morphTexture} to `true` after updating all the influences.
+	 *
+	 * @param {number} index - The instance index.
+	 * @param {Mesh} object -  A mesh which `morphTargetInfluences` property containing the morph target weights
+	 * of a single instance.
+	 */
+	setMorphAt( index, object ) {
+
+		const objectInfluences = object.morphTargetInfluences;
+
+		const len = objectInfluences.length + 1; // morphBaseInfluence + all influences
+
+		if ( this.morphTexture === null ) {
+
+			this.morphTexture = new DataTexture( new Float32Array( len * this.count ), len, this.count, RedFormat, FloatType );
+
+		}
+
+		const array = this.morphTexture.source.data.data;
+
+		let morphInfluencesSum = 0;
+
+		for ( let i = 0; i < objectInfluences.length; i ++ ) {
+
+			morphInfluencesSum += objectInfluences[ i ];
+
+		}
+
+		const morphBaseInfluence = this.geometry.morphTargetsRelative ? 1 : 1 - morphInfluencesSum;
+
+		const dataIndex = len * index;
+
+		array[ dataIndex ] = morphBaseInfluence;
+
+		array.set( objectInfluences, dataIndex + 1 );
+
+	}
+
+	updateMorphTargets() {
+
+	}
+
+	/**
+	 * Frees the GPU-related resources allocated by this instance. Call this
+	 * method whenever this instance is no longer used in your app.
+	 */
+	dispose() {
+
+		this.dispatchEvent( { type: 'dispose' } );
+
+		if ( this.morphTexture !== null ) {
+
+			this.morphTexture.dispose();
+			this.morphTexture = null;
+
+		}
+
+	}
+
+}
+
 const _vector1 = /*@__PURE__*/ new Vector3();
 const _vector2 = /*@__PURE__*/ new Vector3();
 const _normalMatrix = /*@__PURE__*/ new Matrix3();
@@ -23832,6 +24366,418 @@ class ConeGeometry extends CylinderGeometry {
 }
 
 /**
+ * A polyhedron is a solid in three dimensions with flat faces. This class
+ * will take an array of vertices, project them onto a sphere, and then
+ * divide them up to the desired level of detail.
+ *
+ * @augments BufferGeometry
+ */
+class PolyhedronGeometry extends BufferGeometry {
+
+	/**
+	 * Constructs a new polyhedron geometry.
+	 *
+	 * @param {Array<number>} [vertices] - A flat array of vertices describing the base shape.
+	 * @param {Array<number>} [indices] - A flat array of indices describing the base shape.
+	 * @param {number} [radius=1] - The radius of the shape.
+	 * @param {number} [detail=0] - How many levels to subdivide the geometry. The more detail, the smoother the shape.
+	 */
+	constructor( vertices = [], indices = [], radius = 1, detail = 0 ) {
+
+		super();
+
+		this.type = 'PolyhedronGeometry';
+
+		/**
+		 * Holds the constructor parameters that have been
+		 * used to generate the geometry. Any modification
+		 * after instantiation does not change the geometry.
+		 *
+		 * @type {Object}
+		 */
+		this.parameters = {
+			vertices: vertices,
+			indices: indices,
+			radius: radius,
+			detail: detail
+		};
+
+		// default buffer data
+
+		const vertexBuffer = [];
+		const uvBuffer = [];
+
+		// the subdivision creates the vertex buffer data
+
+		subdivide( detail );
+
+		// all vertices should lie on a conceptual sphere with a given radius
+
+		applyRadius( radius );
+
+		// finally, create the uv data
+
+		generateUVs();
+
+		// build non-indexed geometry
+
+		this.setAttribute( 'position', new Float32BufferAttribute( vertexBuffer, 3 ) );
+		this.setAttribute( 'normal', new Float32BufferAttribute( vertexBuffer.slice(), 3 ) );
+		this.setAttribute( 'uv', new Float32BufferAttribute( uvBuffer, 2 ) );
+
+		if ( detail === 0 ) {
+
+			this.computeVertexNormals(); // flat normals
+
+		} else {
+
+			this.normalizeNormals(); // smooth normals
+
+		}
+
+		// helper functions
+
+		function subdivide( detail ) {
+
+			const a = new Vector3();
+			const b = new Vector3();
+			const c = new Vector3();
+
+			// iterate over all faces and apply a subdivision with the given detail value
+
+			for ( let i = 0; i < indices.length; i += 3 ) {
+
+				// get the vertices of the face
+
+				getVertexByIndex( indices[ i + 0 ], a );
+				getVertexByIndex( indices[ i + 1 ], b );
+				getVertexByIndex( indices[ i + 2 ], c );
+
+				// perform subdivision
+
+				subdivideFace( a, b, c, detail );
+
+			}
+
+		}
+
+		function subdivideFace( a, b, c, detail ) {
+
+			const cols = detail + 1;
+
+			// we use this multidimensional array as a data structure for creating the subdivision
+
+			const v = [];
+
+			// construct all of the vertices for this subdivision
+
+			for ( let i = 0; i <= cols; i ++ ) {
+
+				v[ i ] = [];
+
+				const aj = a.clone().lerp( c, i / cols );
+				const bj = b.clone().lerp( c, i / cols );
+
+				const rows = cols - i;
+
+				for ( let j = 0; j <= rows; j ++ ) {
+
+					if ( j === 0 && i === cols ) {
+
+						v[ i ][ j ] = aj;
+
+					} else {
+
+						v[ i ][ j ] = aj.clone().lerp( bj, j / rows );
+
+					}
+
+				}
+
+			}
+
+			// construct all of the faces
+
+			for ( let i = 0; i < cols; i ++ ) {
+
+				for ( let j = 0; j < 2 * ( cols - i ) - 1; j ++ ) {
+
+					const k = Math.floor( j / 2 );
+
+					if ( j % 2 === 0 ) {
+
+						pushVertex( v[ i ][ k + 1 ] );
+						pushVertex( v[ i + 1 ][ k ] );
+						pushVertex( v[ i ][ k ] );
+
+					} else {
+
+						pushVertex( v[ i ][ k + 1 ] );
+						pushVertex( v[ i + 1 ][ k + 1 ] );
+						pushVertex( v[ i + 1 ][ k ] );
+
+					}
+
+				}
+
+			}
+
+		}
+
+		function applyRadius( radius ) {
+
+			const vertex = new Vector3();
+
+			// iterate over the entire buffer and apply the radius to each vertex
+
+			for ( let i = 0; i < vertexBuffer.length; i += 3 ) {
+
+				vertex.x = vertexBuffer[ i + 0 ];
+				vertex.y = vertexBuffer[ i + 1 ];
+				vertex.z = vertexBuffer[ i + 2 ];
+
+				vertex.normalize().multiplyScalar( radius );
+
+				vertexBuffer[ i + 0 ] = vertex.x;
+				vertexBuffer[ i + 1 ] = vertex.y;
+				vertexBuffer[ i + 2 ] = vertex.z;
+
+			}
+
+		}
+
+		function generateUVs() {
+
+			const vertex = new Vector3();
+
+			for ( let i = 0; i < vertexBuffer.length; i += 3 ) {
+
+				vertex.x = vertexBuffer[ i + 0 ];
+				vertex.y = vertexBuffer[ i + 1 ];
+				vertex.z = vertexBuffer[ i + 2 ];
+
+				const u = azimuth( vertex ) / 2 / Math.PI + 0.5;
+				const v = inclination( vertex ) / Math.PI + 0.5;
+				uvBuffer.push( u, 1 - v );
+
+			}
+
+			correctUVs();
+
+			correctSeam();
+
+		}
+
+		function correctSeam() {
+
+			// handle case when face straddles the seam, see #3269
+
+			for ( let i = 0; i < uvBuffer.length; i += 6 ) {
+
+				// uv data of a single face
+
+				const x0 = uvBuffer[ i + 0 ];
+				const x1 = uvBuffer[ i + 2 ];
+				const x2 = uvBuffer[ i + 4 ];
+
+				const max = Math.max( x0, x1, x2 );
+				const min = Math.min( x0, x1, x2 );
+
+				// 0.9 is somewhat arbitrary
+
+				if ( max > 0.9 && min < 0.1 ) {
+
+					if ( x0 < 0.2 ) uvBuffer[ i + 0 ] += 1;
+					if ( x1 < 0.2 ) uvBuffer[ i + 2 ] += 1;
+					if ( x2 < 0.2 ) uvBuffer[ i + 4 ] += 1;
+
+				}
+
+			}
+
+		}
+
+		function pushVertex( vertex ) {
+
+			vertexBuffer.push( vertex.x, vertex.y, vertex.z );
+
+		}
+
+		function getVertexByIndex( index, vertex ) {
+
+			const stride = index * 3;
+
+			vertex.x = vertices[ stride + 0 ];
+			vertex.y = vertices[ stride + 1 ];
+			vertex.z = vertices[ stride + 2 ];
+
+		}
+
+		function correctUVs() {
+
+			const a = new Vector3();
+			const b = new Vector3();
+			const c = new Vector3();
+
+			const centroid = new Vector3();
+
+			const uvA = new Vector2();
+			const uvB = new Vector2();
+			const uvC = new Vector2();
+
+			for ( let i = 0, j = 0; i < vertexBuffer.length; i += 9, j += 6 ) {
+
+				a.set( vertexBuffer[ i + 0 ], vertexBuffer[ i + 1 ], vertexBuffer[ i + 2 ] );
+				b.set( vertexBuffer[ i + 3 ], vertexBuffer[ i + 4 ], vertexBuffer[ i + 5 ] );
+				c.set( vertexBuffer[ i + 6 ], vertexBuffer[ i + 7 ], vertexBuffer[ i + 8 ] );
+
+				uvA.set( uvBuffer[ j + 0 ], uvBuffer[ j + 1 ] );
+				uvB.set( uvBuffer[ j + 2 ], uvBuffer[ j + 3 ] );
+				uvC.set( uvBuffer[ j + 4 ], uvBuffer[ j + 5 ] );
+
+				centroid.copy( a ).add( b ).add( c ).divideScalar( 3 );
+
+				const azi = azimuth( centroid );
+
+				correctUV( uvA, j + 0, a, azi );
+				correctUV( uvB, j + 2, b, azi );
+				correctUV( uvC, j + 4, c, azi );
+
+			}
+
+		}
+
+		function correctUV( uv, stride, vector, azimuth ) {
+
+			if ( ( azimuth < 0 ) && ( uv.x === 1 ) ) {
+
+				uvBuffer[ stride ] = uv.x - 1;
+
+			}
+
+			if ( ( vector.x === 0 ) && ( vector.z === 0 ) ) {
+
+				uvBuffer[ stride ] = azimuth / 2 / Math.PI + 0.5;
+
+			}
+
+		}
+
+		// Angle around the Y axis, counter-clockwise when looking from above.
+
+		function azimuth( vector ) {
+
+			return Math.atan2( vector.z, - vector.x );
+
+		}
+
+
+		// Angle above the XZ plane.
+
+		function inclination( vector ) {
+
+			return Math.atan2( - vector.y, Math.sqrt( ( vector.x * vector.x ) + ( vector.z * vector.z ) ) );
+
+		}
+
+	}
+
+	copy( source ) {
+
+		super.copy( source );
+
+		this.parameters = Object.assign( {}, source.parameters );
+
+		return this;
+
+	}
+
+	/**
+	 * Factory method for creating an instance of this class from the given
+	 * JSON object.
+	 *
+	 * @param {Object} data - A JSON object representing the serialized geometry.
+	 * @return {PolyhedronGeometry} A new instance.
+	 */
+	static fromJSON( data ) {
+
+		return new PolyhedronGeometry( data.vertices, data.indices, data.radius, data.details );
+
+	}
+
+}
+
+/**
+ * A geometry class for representing an icosahedron.
+ *
+ * ```js
+ * const geometry = new THREE.IcosahedronGeometry();
+ * const material = new THREE.MeshBasicMaterial( { color: 0xffff00 } );
+ * const icosahedron = new THREE.Mesh( geometry, material );
+ * scene.add( icosahedron );
+ * ```
+ *
+ * @augments PolyhedronGeometry
+ */
+class IcosahedronGeometry extends PolyhedronGeometry {
+
+	/**
+	 * Constructs a new icosahedron geometry.
+	 *
+	 * @param {number} [radius=1] - Radius of the icosahedron.
+	 * @param {number} [detail=0] - Setting this to a value greater than `0` adds vertices making it no longer a icosahedron.
+	 */
+	constructor( radius = 1, detail = 0 ) {
+
+		const t = ( 1 + Math.sqrt( 5 ) ) / 2;
+
+		const vertices = [
+			-1, t, 0, 	1, t, 0, 	-1, - t, 0, 	1, - t, 0,
+			0, -1, t, 	0, 1, t,	0, -1, - t, 	0, 1, - t,
+			t, 0, -1, 	t, 0, 1, 	- t, 0, -1, 	- t, 0, 1
+		];
+
+		const indices = [
+			0, 11, 5, 	0, 5, 1, 	0, 1, 7, 	0, 7, 10, 	0, 10, 11,
+			1, 5, 9, 	5, 11, 4,	11, 10, 2,	10, 7, 6,	7, 1, 8,
+			3, 9, 4, 	3, 4, 2,	3, 2, 6,	3, 6, 8,	3, 8, 9,
+			4, 9, 5, 	2, 4, 11,	6, 2, 10,	8, 6, 7,	9, 8, 1
+		];
+
+		super( vertices, indices, radius, detail );
+
+		this.type = 'IcosahedronGeometry';
+
+		/**
+		 * Holds the constructor parameters that have been
+		 * used to generate the geometry. Any modification
+		 * after instantiation does not change the geometry.
+		 *
+		 * @type {Object}
+		 */
+		this.parameters = {
+			radius: radius,
+			detail: detail
+		};
+
+	}
+
+	/**
+	 * Factory method for creating an instance of this class from the given
+	 * JSON object.
+	 *
+	 * @param {Object} data - A JSON object representing the serialized geometry.
+	 * @return {IcosahedronGeometry} A new instance.
+	 */
+	static fromJSON( data ) {
+
+		return new IcosahedronGeometry( data.radius, data.detail );
+
+	}
+
+}
+
+/**
  * A geometry class for representing a plane.
  *
  * ```js
@@ -24111,6 +25057,325 @@ class RingGeometry extends BufferGeometry {
 	static fromJSON( data ) {
 
 		return new RingGeometry( data.innerRadius, data.outerRadius, data.thetaSegments, data.phiSegments, data.thetaStart, data.thetaLength );
+
+	}
+
+}
+
+/**
+ * A class for generating a sphere geometry.
+ *
+ * ```js
+ * const geometry = new THREE.SphereGeometry( 15, 32, 16 );
+ * const material = new THREE.MeshBasicMaterial( { color: 0xffff00 } );
+ * const sphere = new THREE.Mesh( geometry, material );
+ * scene.add( sphere );
+ * ```
+ *
+ * @augments BufferGeometry
+ */
+class SphereGeometry extends BufferGeometry {
+
+	/**
+	 * Constructs a new sphere geometry.
+	 *
+	 * @param {number} [radius=1] - The sphere radius.
+	 * @param {number} [widthSegments=32] - The number of horizontal segments. Minimum value is `3`.
+	 * @param {number} [heightSegments=16] - The number of vertical segments. Minimum value is `2`.
+	 * @param {number} [phiStart=0] - The horizontal starting angle in radians.
+	 * @param {number} [phiLength=Math.PI*2] - The horizontal sweep angle size.
+	 * @param {number} [thetaStart=0] - The vertical starting angle in radians.
+	 * @param {number} [thetaLength=Math.PI] - The vertical sweep angle size.
+	 */
+	constructor( radius = 1, widthSegments = 32, heightSegments = 16, phiStart = 0, phiLength = Math.PI * 2, thetaStart = 0, thetaLength = Math.PI ) {
+
+		super();
+
+		this.type = 'SphereGeometry';
+
+		/**
+		 * Holds the constructor parameters that have been
+		 * used to generate the geometry. Any modification
+		 * after instantiation does not change the geometry.
+		 *
+		 * @type {Object}
+		 */
+		this.parameters = {
+			radius: radius,
+			widthSegments: widthSegments,
+			heightSegments: heightSegments,
+			phiStart: phiStart,
+			phiLength: phiLength,
+			thetaStart: thetaStart,
+			thetaLength: thetaLength
+		};
+
+		widthSegments = Math.max( 3, Math.floor( widthSegments ) );
+		heightSegments = Math.max( 2, Math.floor( heightSegments ) );
+
+		const thetaEnd = Math.min( thetaStart + thetaLength, Math.PI );
+
+		let index = 0;
+		const grid = [];
+
+		const vertex = new Vector3();
+		const normal = new Vector3();
+
+		// buffers
+
+		const indices = [];
+		const vertices = [];
+		const normals = [];
+		const uvs = [];
+
+		// generate vertices, normals and uvs
+
+		for ( let iy = 0; iy <= heightSegments; iy ++ ) {
+
+			const verticesRow = [];
+
+			const v = iy / heightSegments;
+
+			// special case for the poles
+
+			let uOffset = 0;
+
+			if ( iy === 0 && thetaStart === 0 ) {
+
+				uOffset = 0.5 / widthSegments;
+
+			} else if ( iy === heightSegments && thetaEnd === Math.PI ) {
+
+				uOffset = -0.5 / widthSegments;
+
+			}
+
+			for ( let ix = 0; ix <= widthSegments; ix ++ ) {
+
+				const u = ix / widthSegments;
+
+				// vertex
+
+				vertex.x = - radius * Math.cos( phiStart + u * phiLength ) * Math.sin( thetaStart + v * thetaLength );
+				vertex.y = radius * Math.cos( thetaStart + v * thetaLength );
+				vertex.z = radius * Math.sin( phiStart + u * phiLength ) * Math.sin( thetaStart + v * thetaLength );
+
+				vertices.push( vertex.x, vertex.y, vertex.z );
+
+				// normal
+
+				normal.copy( vertex ).normalize();
+				normals.push( normal.x, normal.y, normal.z );
+
+				// uv
+
+				uvs.push( u + uOffset, 1 - v );
+
+				verticesRow.push( index ++ );
+
+			}
+
+			grid.push( verticesRow );
+
+		}
+
+		// indices
+
+		for ( let iy = 0; iy < heightSegments; iy ++ ) {
+
+			for ( let ix = 0; ix < widthSegments; ix ++ ) {
+
+				const a = grid[ iy ][ ix + 1 ];
+				const b = grid[ iy ][ ix ];
+				const c = grid[ iy + 1 ][ ix ];
+				const d = grid[ iy + 1 ][ ix + 1 ];
+
+				if ( iy !== 0 || thetaStart > 0 ) indices.push( a, b, d );
+				if ( iy !== heightSegments - 1 || thetaEnd < Math.PI ) indices.push( b, c, d );
+
+			}
+
+		}
+
+		// build geometry
+
+		this.setIndex( indices );
+		this.setAttribute( 'position', new Float32BufferAttribute( vertices, 3 ) );
+		this.setAttribute( 'normal', new Float32BufferAttribute( normals, 3 ) );
+		this.setAttribute( 'uv', new Float32BufferAttribute( uvs, 2 ) );
+
+	}
+
+	copy( source ) {
+
+		super.copy( source );
+
+		this.parameters = Object.assign( {}, source.parameters );
+
+		return this;
+
+	}
+
+	/**
+	 * Factory method for creating an instance of this class from the given
+	 * JSON object.
+	 *
+	 * @param {Object} data - A JSON object representing the serialized geometry.
+	 * @return {SphereGeometry} A new instance.
+	 */
+	static fromJSON( data ) {
+
+		return new SphereGeometry( data.radius, data.widthSegments, data.heightSegments, data.phiStart, data.phiLength, data.thetaStart, data.thetaLength );
+
+	}
+
+}
+
+/**
+ * A geometry class for representing an torus.
+ *
+ * ```js
+ * const geometry = new THREE.TorusGeometry( 10, 3, 16, 100 );
+ * const material = new THREE.MeshBasicMaterial( { color: 0xffff00 } );
+ * const torus = new THREE.Mesh( geometry, material );
+ * scene.add( torus );
+ * ```
+ *
+ * @augments BufferGeometry
+ */
+class TorusGeometry extends BufferGeometry {
+
+	/**
+	 * Constructs a new torus geometry.
+	 *
+	 * @param {number} [radius=1] - Radius of the torus, from the center of the torus to the center of the tube.
+	 * @param {number} [tube=0.4] - Radius of the tube. Must be smaller than `radius`.
+	 * @param {number} [radialSegments=12] - The number of radial segments.
+	 * @param {number} [tubularSegments=48] - The number of tubular segments.
+	 * @param {number} [arc=Math.PI*2] - Central angle in radians.
+	 */
+	constructor( radius = 1, tube = 0.4, radialSegments = 12, tubularSegments = 48, arc = Math.PI * 2 ) {
+
+		super();
+
+		this.type = 'TorusGeometry';
+
+		/**
+		 * Holds the constructor parameters that have been
+		 * used to generate the geometry. Any modification
+		 * after instantiation does not change the geometry.
+		 *
+		 * @type {Object}
+		 */
+		this.parameters = {
+			radius: radius,
+			tube: tube,
+			radialSegments: radialSegments,
+			tubularSegments: tubularSegments,
+			arc: arc
+		};
+
+		radialSegments = Math.floor( radialSegments );
+		tubularSegments = Math.floor( tubularSegments );
+
+		// buffers
+
+		const indices = [];
+		const vertices = [];
+		const normals = [];
+		const uvs = [];
+
+		// helper variables
+
+		const center = new Vector3();
+		const vertex = new Vector3();
+		const normal = new Vector3();
+
+		// generate vertices, normals and uvs
+
+		for ( let j = 0; j <= radialSegments; j ++ ) {
+
+			for ( let i = 0; i <= tubularSegments; i ++ ) {
+
+				const u = i / tubularSegments * arc;
+				const v = j / radialSegments * Math.PI * 2;
+
+				// vertex
+
+				vertex.x = ( radius + tube * Math.cos( v ) ) * Math.cos( u );
+				vertex.y = ( radius + tube * Math.cos( v ) ) * Math.sin( u );
+				vertex.z = tube * Math.sin( v );
+
+				vertices.push( vertex.x, vertex.y, vertex.z );
+
+				// normal
+
+				center.x = radius * Math.cos( u );
+				center.y = radius * Math.sin( u );
+				normal.subVectors( vertex, center ).normalize();
+
+				normals.push( normal.x, normal.y, normal.z );
+
+				// uv
+
+				uvs.push( i / tubularSegments );
+				uvs.push( j / radialSegments );
+
+			}
+
+		}
+
+		// generate indices
+
+		for ( let j = 1; j <= radialSegments; j ++ ) {
+
+			for ( let i = 1; i <= tubularSegments; i ++ ) {
+
+				// indices
+
+				const a = ( tubularSegments + 1 ) * j + i - 1;
+				const b = ( tubularSegments + 1 ) * ( j - 1 ) + i - 1;
+				const c = ( tubularSegments + 1 ) * ( j - 1 ) + i;
+				const d = ( tubularSegments + 1 ) * j + i;
+
+				// faces
+
+				indices.push( a, b, d );
+				indices.push( b, c, d );
+
+			}
+
+		}
+
+		// build geometry
+
+		this.setIndex( indices );
+		this.setAttribute( 'position', new Float32BufferAttribute( vertices, 3 ) );
+		this.setAttribute( 'normal', new Float32BufferAttribute( normals, 3 ) );
+		this.setAttribute( 'uv', new Float32BufferAttribute( uvs, 2 ) );
+
+	}
+
+	copy( source ) {
+
+		super.copy( source );
+
+		this.parameters = Object.assign( {}, source.parameters );
+
+		return this;
+
+	}
+
+	/**
+	 * Factory method for creating an instance of this class from the given
+	 * JSON object.
+	 *
+	 * @param {Object} data - A JSON object representing the serialized geometry.
+	 * @return {TorusGeometry} A new instance.
+	 */
+	static fromJSON( data ) {
+
+		return new TorusGeometry( data.radius, data.tube, data.radialSegments, data.tubularSegments, data.arc );
 
 	}
 
@@ -44271,6 +45536,518 @@ function crossesGate(a, b, g, next) {
 }
 function axis(value, deadzone) { return Math.abs(value) <= deadzone ? 0 : Math.sign(value) * (Math.abs(value) - deadzone) / (1 - deadzone); }
 function formatTime(time) { return `${String(Math.floor(time / 60)).padStart(2, '0')}:${(time % 60).toFixed(1).padStart(4, '0')}`; }
+function flightLimit(course) { return course === 'free' ? { side: 400, height: 180 } : { side: 110, height: 90 }; }
+function nearLimit(p, limit, margin = 30) { return Math.max(Math.abs(p.x), Math.abs(p.z)) > limit.side - margin || p.y > limit.height - margin / 2; }
+
+const zones = [
+    { name: '중앙 비행장', x: 0, z: 0 }, { name: '고층 도심', x: 0, z: -250 }, { name: '항구와 현수교', x: 265, z: 0 },
+    { name: '바위 협곡', x: -265, z: 0 }, { name: '풍력 농장', x: 0, z: 250 }, { name: '산업 단지', x: 270, z: -265 },
+    { name: '구릉과 전파탑', x: -270, z: -265 }, { name: '프리스타일 파크', x: 270, z: 265 }, { name: '숲속 마을', x: -270, z: 265 },
+];
+const HOOP_TUBE = .07;
+function createFreeWorld(scene, world, fieldTrees) {
+    const group = new Group();
+    group.visible = false;
+    scene.add(group);
+    const body = world.createRigidBody(bg.RigidBodyDesc.fixed());
+    const geometries = {
+        box: new BoxGeometry(1, 1, 1), cylinder: new CylinderGeometry(1, 1, 1, 14), cone: new ConeGeometry(1, 1, 8),
+        roof: new ConeGeometry(Math.SQRT1_2, 1, 4).rotateY(Math.PI / 4), rock: new IcosahedronGeometry(1, 0),
+        ball: new SphereGeometry(1, 20, 14), hoop: new TorusGeometry(1, HOOP_TUBE, 8, 32),
+    };
+    const parts = { box: [], cylinder: [], cone: [], roof: [], rock: [], ball: [], hoop: [] };
+    const spinners = [];
+    let seed = 2024;
+    const random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    const range = (min, max) => min + random() * (max - min);
+    const pick = (values) => values[Math.floor(random() * values.length)];
+    // Sizes are full width/height/depth for boxes and roofs, and radius/height/radius (or radii) for round shapes.
+    function add(shape, sx, sy, sz, color, x, y, z, options = {}) {
+        const rotation = new Quaternion().setFromEuler(new Euler(options.rx ?? 0, options.ry ?? 0, options.rz ?? 0, 'YXZ'));
+        parts[shape].push({ color, matrix: new Matrix4().compose(new Vector3(x, y, z), rotation, new Vector3(sx, sy, sz)) });
+        if (options.solid === false)
+            return;
+        let desc;
+        if (shape === 'box')
+            desc = bg.ColliderDesc.cuboid(sx / 2, sy / 2, sz / 2);
+        else if (shape === 'cylinder' && sx === sz)
+            desc = bg.ColliderDesc.cylinder(sy / 2, sx);
+        else if (shape === 'cone' && sx === sz)
+            desc = bg.ColliderDesc.cone(sy / 2, sx);
+        else if (shape === 'ball' && sx === sy && sy === sz)
+            desc = bg.ColliderDesc.ball(sx);
+        else {
+            const source = geometries[shape], points = new Float32Array(source.getAttribute('position').array);
+            for (let i = 0; i < points.length; i += 3) {
+                points[i] *= sx;
+                points[i + 1] *= sy;
+                points[i + 2] *= sz;
+            }
+            desc = shape === 'hoop' ? bg.ColliderDesc.trimesh(points, new Uint32Array(source.index.array)) : bg.ColliderDesc.convexHull(points);
+        }
+        if (desc)
+            world.createCollider(desc.setTranslation(x, y, z).setRotation(rotation), body);
+    }
+    // Ground decals are pushed towards the camera in depth so they never flicker from far away.
+    function flat(w, d, color, x, z, layer = 1) {
+        const mesh = new Mesh(new PlaneGeometry(w, d).rotateX(-Math.PI / 2), new MeshStandardMaterial({ color, roughness: 1, polygonOffset: true, polygonOffsetFactor: -layer, polygonOffsetUnits: -layer * 4 }));
+        mesh.position.set(x, .01 * layer, z);
+        mesh.renderOrder = layer;
+        mesh.receiveShadow = true;
+        group.add(mesh);
+        return mesh;
+    }
+    function beam(a, b, thickness, color, solid = true) {
+        const d = b.clone().sub(a), mid = a.clone().add(b).multiplyScalar(.5);
+        add('box', thickness, thickness, d.length(), color, mid.x, mid.y, mid.z, { ry: Math.atan2(d.x, d.z), rx: -Math.atan2(d.y, Math.hypot(d.x, d.z)), solid });
+    }
+    function pine(x, z, h, y = 0) {
+        add('cylinder', .35, h * .5, .35, 0x716e4f, x, y + h * .25, z);
+        const crown = pick([0x566e4d, 0x677c55, 0x4d6849, 0x73875a]);
+        add('cone', h * .3, h * .65, h * .3, crown, x, y + h * .6, z);
+        add('cone', h * .2, h * .45, h * .2, crown, x, y + h * .87, z);
+    }
+    function roundTree(x, z, h) {
+        add('cylinder', .3, h * .6, .3, 0x7a6f52, x, h * .3, z);
+        add('ball', h * .3, h * .3, h * .3, pick([0x7f9a5c, 0x8fa765, 0xb79a55, 0xa9824c]), x, h * .75, z);
+    }
+    // rx tips a hoop flat, ry turns the direction it is flown through (0 = along z).
+    function hoop(x, y, z, r, ry = 0, color = 0xf2b84b, rx = 0) {
+        add('hoop', r, r, r, color, x, y, z, { ry, rx });
+        // Legs stand at the sides so the line below the hoop stays open.
+        if (!rx)
+            for (const side of [-1, 1])
+                add('cylinder', .12, y, .12, 0x3c5146, x + Math.cos(ry) * r * side * 1.04, y / 2, z - Math.sin(ry) * r * side * 1.04);
+    }
+    function helipad(x, y, z, r = 6) {
+        add('cylinder', r, .3, r, 0x55625a, x, y + .15, z);
+        const ring = new Mesh(new RingGeometry(r * .72, r * .82, 40).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: 0xe8edc8 }));
+        ring.position.set(x, y + .36, z);
+        group.add(ring);
+        for (const [dx, w, d] of [[-r * .22, r * .1, r * .8], [r * .22, r * .1, r * .8], [0, r * .44, r * .1]])
+            add('box', w, .04, d, 0xe8edc8, x + dx, y + .36, z, { solid: false });
+    }
+    flat(1500, 1500, 0x809466, 0, 0, 0);
+    // Trees and fences of the training field are decoration in the other modes; make them solid here.
+    for (const t of fieldTrees) {
+        world.createCollider(bg.ColliderDesc.cylinder(t.h * .25, .35).setTranslation(t.x, t.h * .25, t.z), body);
+        world.createCollider(bg.ColliderDesc.cone(t.h / 2, t.r).setTranslation(t.x, t.h * .8, t.z), body);
+    }
+    for (const x of [-15, 53])
+        world.createCollider(bg.ColliderDesc.cuboid(.06, .55, 41).setTranslation(x, .55, -22), body);
+    // Hoop trails lead from the training field towards each district.
+    for (let i = 0; i < 3; i++) {
+        hoop(0, 6 + i * 3, -110 - i * 13, 4);
+        hoop(0, 6 + i * 2, 62 + i * 24, 4, 0, 0x8fd0c8);
+        hoop(88 + i * 22, 6 + i * 3, 0, 4, Math.PI / 2, 0x7fb4e0);
+        hoop(-62 - i * 28, 6 + i * 2, 0, 4, Math.PI / 2, 0xe58f6b);
+    }
+    function city() {
+        flat(250, 220, 0x6c756e, 0, -250, 2);
+        for (let i = 0; i < 7; i++)
+            flat(.35, 216, 0xd8dcc4, -120 + i * 40, -250, 3);
+        for (let i = 0; i < 6; i++)
+            flat(246, .35, 0xd8dcc4, 0, -150 - i * 40, 3);
+        const walls = [0xb8bfae, 0x8fa09a, 0xc9b99a, 0x9aa7b4, 0xa88f7c, 0xd3d6c8];
+        for (let col = 0; col < 6; col++)
+            for (let row = 0; row < 5; row++) {
+                const x = -100 + col * 40, z = -170 - row * 40;
+                flat(29, 29, 0xa3aa98, x, z, 3);
+                if (col === 4 && row === 1) { // park with an obelisk
+                    flat(27, 27, 0x7f9a5c, x, z, 4);
+                    add('cylinder', 5, 1, 5, 0xc8cdbb, x, .5, z);
+                    add('box', 2.2, 16, 2.2, 0xd8d9c9, x, 9, z);
+                    add('roof', 2.2, 2, 2.2, 0xe5c468, x, 18, z);
+                    for (const [dx, dz] of [[-10, -10], [10, -10], [-10, 10], [10, 10], [0, 11], [0, -11]])
+                        roundTree(x + dx, z + dz, range(5, 8));
+                    continue;
+                }
+                const center = col === 2 || col === 3, w = range(18, 24), d = range(18, 24), h = center ? [34, 48, 72, 58, 40][row] : range(14, 46);
+                const color = pick(walls);
+                add('box', w, h, d, color, x, h / 2, z);
+                for (let y = 3; y < h - 2; y += 4)
+                    add('box', w + .15, 1.5, d + .15, 0x3f5560, x, y, z, { solid: false });
+                if (center && h > 45) { // stepped crown with an antenna
+                    add('box', w * .6, 9, d * .6, color, x, h + 4.5, z);
+                    add('cylinder', .25, 14, .25, 0xc8513d, x, h + 16, z);
+                }
+                else if (random() < .35)
+                    helipad(x, h, z, 6);
+                else {
+                    add('box', 5, 2.4, 4, 0x7c877f, x - 4, h + 1.2, z + 3);
+                    add('cylinder', 1.6, 3, 1.6, 0x9b8467, x + 5, h + 1.5, z - 4);
+                }
+                for (let i = 0; i < 2; i++) {
+                    const cx = x + range(-11, 11), cz = z + 17.6;
+                    add('box', 4.2, 1, 1.9, pick([0xc8513d, 0xe8edc8, 0x3f6b8a, 0xe5b04b, 0x39443e]), cx, .75, cz);
+                    add('box', 2.2, .7, 1.7, 0x2c3a40, cx - .2, 1.55, cz);
+                }
+                add('cylinder', .12, 7, .12, 0x39443e, x + 15.5, 3.5, z + 15.5);
+                add('box', 2.4, .18, .4, 0xe8edc8, x + 16.5, 7, z + 15.5);
+            }
+        // Sky bridges over the central avenue form a line to fly under and over.
+        for (const [z, y] of [[-170, 20], [-210, 30], [-250, 26], [-290, 38], [-330, 16]]) {
+            add('box', 24, 3.4, 5, 0xdde2d2, 0, y, z);
+            add('box', 24.1, 1.3, 5.1, 0x3f5560, 0, y + .3, z, { solid: false });
+        }
+        // Tower crane beside the skyline.
+        add('box', 2, 62, 2, 0xe5a83b, -124, 31, -352);
+        add('box', 46, 1.6, 1.6, 0xe5a83b, -112, 62, -352);
+        add('box', 4, 4, 3, 0x59635b, -133, 60, -352);
+        add('cylinder', .08, 24, .08, 0x39443e, -94, 49, -352);
+        add('box', 5, 3, 3, 0xb8bfae, -94, 36, -352);
+    }
+    function harbour() {
+        const sea = flat(230, 240, 0x5f97a3, 265, 0, 2);
+        sea.material.roughness = .35;
+        flat(6, 240, 0xd9cba0, 149, 0, 3);
+        // Suspension bridge.
+        const towers = [212, 318], deck = 15, peak = 50;
+        add('box', 250, 1.2, 11, 0x7d8680, 265, deck, 0);
+        for (const side of [-5.2, 5.2]) {
+            add('box', 250, 1, .25, 0xd9674b, 265, deck + 1.1, side);
+            for (const x of towers)
+                add('box', 2.6, peak, 2.6, 0xd9674b, x, peak / 2, side * 1.25);
+            const cable = (x) => x < 212 ? deck + 1 + (peak - deck - 1) * ((x - 140) / 72) ** 2 : x > 318 ? deck + 1 + (peak - deck - 1) * ((390 - x) / 72) ** 2 : deck + 4 + (peak - deck - 4) * ((x - 265) / 53) ** 2;
+            for (let x = 140; x < 390; x += 10) {
+                const next = Math.min(390, x + 10);
+                beam(new Vector3(x, cable(x), side), new Vector3(next, cable(next), side), .35, 0xd9674b);
+                if (cable(x) - deck > 2)
+                    add('cylinder', .07, cable(x) - deck, .07, 0xe0e2d5, x, (cable(x) + deck) / 2, side, { solid: false });
+            }
+        }
+        for (const x of towers)
+            for (const y of [26, 38, 49])
+                add('box', 2.2, 1.8, 12, 0xd9674b, x, y, 0);
+        for (const x of [146, 384])
+            add('box', 8, deck, 12, 0x9ba68c, x, deck / 2, 0);
+        // Lighthouse island.
+        add('rock', 22, 7, 18, 0x8b8f7d, 335, 0, -80);
+        add('rock', 10, 5, 9, 0x9a9c88, 350, 1, -68);
+        for (let i = 0; i < 5; i++)
+            add('cylinder', 4 - i * .4, 6, 4 - i * .4, i % 2 ? 0xd9674b : 0xeef0e4, 335, 9 + i * 6, -80);
+        add('cylinder', 3.6, .6, 3.6, 0x39443e, 335, 36.3, -80);
+        add('cylinder', 1.7, 3, 1.7, 0xf5e6a0, 335, 38, -80);
+        add('cone', 2.6, 2.4, 2.6, 0xd9674b, 335, 40.7, -80);
+        // Container ship.
+        add('box', 84, 8, 17, 0x2f4b5c, 262, 3.4, 72);
+        add('box', 84.2, 1.4, 17.2, 0xc8513d, 262, .8, 72, { solid: false });
+        add('box', 12, 8, 16, 0x2f4b5c, 308, 3.4, 72, { ry: Math.PI / 4 });
+        add('box', 9, 15, 14, 0xeef0e4, 228, 15, 72);
+        add('box', 9.2, 1.6, 14.2, 0x2c3a40, 228, 20, 72, { solid: false });
+        add('cylinder', 1.6, 7, 1.6, 0xc8513d, 223, 26, 72);
+        for (let x = 242; x <= 298; x += 8)
+            for (let z = 65.5; z <= 78.5; z += 3.2) {
+                const n = 1 + Math.floor(random() * 4);
+                for (let i = 0; i < n; i++)
+                    add('box', 7.4, 2.8, 3, pick(containers), x, 8.8 + i * 2.85, z);
+            }
+        // Piers, sail boats and buoys.
+        for (const z of [-100, -62, -28, 30])
+            add('box', 46, 1, 4, 0x9b8467, 172, 1.2, z);
+        for (const [x, z] of [[182, -82], [206, -46], [250, -100], [285, -40], [232, -20], [300, 30], [210, 100], [340, 30], [186, 46], [360, 100]]) {
+            const ry = range(0, 6.28);
+            add('box', 2.4, 1.4, 7, 0xeef0e4, x, .8, z, { ry });
+            add('cylinder', .1, 11, .1, 0x7a6f52, x, 6.5, z);
+            add('box', .12, 7, 3, pick([0xf3efe0, 0xe5b04b, 0xd9674b]), x + Math.sin(ry) * 1.6, 6.2, z + Math.cos(ry) * 1.6, { ry });
+        }
+        for (let i = 0; i < 8; i++)
+            add('ball', .8, .8, .8, 0xe5803b, 170 + i * 27, .5, -14 + (i % 2) * 28);
+    }
+    const containers = [0xc8513d, 0x3f6b8a, 0xe5b04b, 0x5f8f6b, 0x8a8f96, 0xa5603c];
+    // A winding slot between rock walls, crossed by stone arches.
+    const canyonZ = (x) => Math.sin((x + 140) * .035) * 30;
+    function canyon() {
+        const stone = [0xa8866a, 0xb5957a, 0x967860, 0xbfa088];
+        for (let x = -150; x >= -385; x -= 11) {
+            const z = canyonZ(x);
+            for (const side of [-1, 1]) {
+                const h = range(18, 40);
+                add('rock', range(9, 12), h, range(9, 12), pick(stone), x, h * .3, z + side * 24, { ry: range(0, 6) });
+                add('rock', range(10, 15), h * .7, range(10, 15), pick(stone), x + range(-4, 4), h * .15, z + side * 37, { ry: range(0, 6) });
+            }
+        }
+        for (const x of [-185, -235, -290, -345]) {
+            const z = canyonZ(x);
+            for (const side of [-1, 1])
+                add('box', 6, 24, 5, stone[0], x, 12, z + side * 11, { rz: side * .03 });
+            add('box', 7, 5, 30, stone[1], x, 25, z, { ry: range(-0.05, .05) });
+        }
+        for (let i = 0; i < 9; i++) {
+            const x = -165 - i * 25;
+            add('rock', range(1.5, 3), range(2, 4), range(1.5, 3), pick(stone), x, .8, canyonZ(x) + range(-6, 6));
+        }
+        for (let i = 0; i < 150; i++) {
+            const x = range(-392, -135), z = range(-125, 125);
+            if (Math.abs(z - canyonZ(x)) > 54)
+                pine(x, z, range(7, 16));
+        }
+    }
+    function turbine(x, z, h, ry) {
+        add('cylinder', 1.1, h, 1.1, 0xeef0e4, x, h / 2, z);
+        const head = new Group();
+        head.position.set(x, h + .6, z);
+        head.rotation.y = ry;
+        group.add(head);
+        add('box', 2.4, 2.4, 6, 0xdfe3d6, x, h + .6, z, { ry });
+        const rotor = new Group();
+        rotor.position.z = 3.8;
+        head.add(rotor);
+        const material = new MeshStandardMaterial({ color: 0xf5f6ee, roughness: .8 }), length = h * .38;
+        const hub = new Mesh(new SphereGeometry(1, 12, 8), material);
+        rotor.add(hub);
+        for (let i = 0; i < 3; i++) {
+            const blade = new Mesh(new BoxGeometry(1.3, length, .25).translate(0, length / 2, 0), material);
+            blade.castShadow = true;
+            blade.rotation.z = i * Math.PI * 2 / 3;
+            rotor.add(blade);
+        }
+        rotor.rotation.z = range(0, 2);
+        spinners.push(rotor);
+    }
+    function farm() {
+        const crops = [0xc9b765, 0xa5b35d, 0xb7a154, 0x8ea557, 0xd2c47d];
+        for (let i = 0; i < 5; i++)
+            for (let j = 0; j < 4; j++)
+                flat(46, 46, crops[(i * 2 + j) % 5], -104 + i * 52, 166 + j * 54, 2);
+        for (const [x, z] of [[-95, 190], [-30, 215], [40, 190], [105, 215], [-95, 300], [-30, 330], [40, 300], [105, 330]])
+            turbine(x, z, range(40, 54), Math.PI + range(-0.25, .25));
+        for (const [x, z, ry] of [[-62, 160, .2], [74, 262, -0.3], [0, 270, 1.4]]) {
+            const at = (dx, dz) => [x + dx * Math.cos(ry) + dz * Math.sin(ry), z - dx * Math.sin(ry) + dz * Math.cos(ry)];
+            // Barns are open at both ends: walls, loft and roof leave a tunnel to fly through.
+            for (const side of [-1, 1]) {
+                const [wx, wz] = at(side * 6.5, 0);
+                add('box', .6, 8, 20, 0xb0503c, wx, 4, wz, { ry });
+                const [px, pz] = at(side * 3.6, 0);
+                add('box', 8.6, .5, 22, 0x59483d, px, 10, pz, { ry, rz: -side * .56 });
+            }
+            const [sx, sz] = at(13, 4);
+            add('cylinder', 3.1, 15, 3.1, 0xc9cec0, sx, 7.5, sz);
+            add('ball', 3, 3, 3, 0x9aa7a0, sx, 15, sz);
+        }
+        for (let i = 0; i < 45; i++)
+            add('cylinder', 1.3, 2, 1.3, 0xdcc071, range(-125, 125), 1.3, range(150, 350), { rz: Math.PI / 2, ry: range(0, 3) });
+        // Water tower.
+        for (const [dx, dz] of [[-4, -4], [4, -4], [-4, 4], [4, 4]])
+            add('cylinder', .35, 18, .35, 0x59635b, -112 + dx, 9, 250 + dz);
+        add('cylinder', 6.5, 8, 6.5, 0x9fb4b8, -112, 22, 250);
+        add('cone', 7, 3.5, 7, 0x6d7f83, -112, 27.7, 250);
+    }
+    function industry() {
+        flat(230, 200, 0x8b9084, 270, -265, 2);
+        for (const x of [185, 225, 265])
+            for (const z of [-195, -215, -235]) {
+                const n = 1 + Math.floor(random() * 5);
+                for (let i = 0; i < n; i++)
+                    for (const dx of [-6.4, 6.4])
+                        add('box', 12.2, 2.8, 4, pick(containers), x + dx, 1.4 + i * 2.85, z);
+            }
+        // Gantry cranes tall enough to fly through.
+        for (const x of [205, 250]) {
+            for (const dx of [-9, 9])
+                for (const dz of [-28, 28])
+                    add('box', 1.8, 28, 1.8, 0x3f6b8a, x + dx, 14, -215 + dz);
+            for (const dx of [-9, 9])
+                add('box', 2, 2.4, 66, 0x3f6b8a, x + dx, 29, -215);
+            for (const dz of [-28, 28])
+                add('box', 20, 2, 2, 0x3f6b8a, x, 29, -215 + dz);
+            add('box', 16, 3, 5, 0xe5b04b, x, 31, -215 + range(-15, 15));
+        }
+        // Warehouses open at both ends.
+        for (const [x, z] of [[205, -300], [262, -300]]) {
+            for (const side of [-1, 1])
+                add('box', .8, 12, 54, 0xa9b3a6, x + side * 16, 6, z);
+            add('box', 34, 1, 56, 0x6d7f83, x, 12.5, z);
+            for (let i = 0; i < 5; i++)
+                add('box', 34, .8, .8, 0xe5b04b, x, 11.4, z - 24 + i * 12, { solid: false });
+            for (const dz of [-14, 8])
+                add('box', 5, 4, 5, pick(containers), x + range(-9, 9), 2, z + dz);
+        }
+        // Chimneys, cooling towers, tanks and pipe racks.
+        for (const [x, h] of [[318, 62], [334, 74], [350, 56]]) {
+            add('cylinder', 2.6, h, 2.6, 0xc3b8a4, x, h / 2, -345);
+            for (let i = 1; i < 4; i++)
+                add('cylinder', 2.7, 2.5, 2.7, 0xc8513d, x, h - i * 6, -345, { solid: false });
+        }
+        for (const z of [-200, -240])
+            for (const x of [318, 346, 374]) {
+                add('cylinder', 10, 11, 10, 0xd8dccf, x, 5.5, z);
+                add('cylinder', 10.3, .5, 10.3, 0x7d8680, x, 11.2, z);
+            }
+        for (const x of [322, 362]) {
+            add('cylinder', 14, 8, 14, 0xb9c0b4, x, 4, -295);
+            add('cylinder', 12, 10, 12, 0xc3cabd, x, 13, -295);
+            add('cylinder', 11, 10, 11, 0xcdd3c7, x, 23, -295);
+        }
+        for (let i = 0; i < 7; i++) {
+            for (const dz of [-3, 3])
+                add('box', .6, 9, .6, 0x59635b, 298, 4.5, -335 + i * 22 + dz);
+        }
+        for (const dx of [-1, 1])
+            add('cylinder', .6, 150, .6, 0xe5b04b, 298 + dx, 9.5, -268, { rx: Math.PI / 2 });
+    }
+    function hills() {
+        const mounds = [[-300, -300, 75, 34], [-215, -320, 50, 20], [-340, -215, 48, 26], [-220, -205, 55, 18], [-280, -165, 38, 13]];
+        const heightAt = (x, z) => Math.max(0, ...mounds.map(([mx, mz, r, h]) => { const q = 1 - ((x - mx) ** 2 + (z - mz) ** 2) / (r * r); return q > 0 ? h * Math.sqrt(q) : 0; }));
+        for (const [x, z, r, h] of mounds)
+            add('ball', r, h, r, pick([0x7b9160, 0x869c68, 0x728858]), x, 0, z);
+        // Lattice radio mast on the highest hill.
+        const base = 33, top = 100;
+        for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]])
+            beam(new Vector3(-300 + dx * 8, base - 4, -300 + dz * 8), new Vector3(-300 + dx * 1.2, top, -300 + dz * 1.2), .7, 0xd9674b);
+        for (let y = base + 8; y < top; y += 11) {
+            const s = 8 - 6.8 * (y - base + 4) / (top - base + 4);
+            for (const side of [-1, 1]) {
+                add('box', s * 2, .45, .45, 0xeef0e4, -300, y, -300 + side * s);
+                add('box', .45, .45, s * 2, 0xeef0e4, -300 + side * s, y, -300);
+            }
+        }
+        add('cylinder', .3, 22, .3, 0xeef0e4, -300, top + 10, -300);
+        for (const [y, ry] of [[84, .4], [92, 2.4]])
+            add('cylinder', 2.4, .8, 2.4, 0xeef0e4, -300 + Math.sin(ry) * 3.4, y, -300 + Math.cos(ry) * 3.4, { ry, rx: Math.PI / 2 });
+        // Observatory and a row of dishes.
+        const oy = heightAt(-340, -215);
+        add('cylinder', 9.3, 8, 9.3, 0xe5e8dc, -340, oy + 2, -215);
+        add('ball', 9, 9, 9, 0xc3ccd0, -340, oy + 6, -215);
+        for (let i = 0; i < 3; i++) {
+            const x = -250 + i * 26, z = -255, y = heightAt(x, z);
+            add('cylinder', .8, 9, .8, 0x7d8680, x, y + 4, z);
+            add('cylinder', 6.5, 1, 6.5, 0xeef0e4, x, y + 10, z + 1, { rx: .8 });
+            add('cylinder', .15, 5, .15, 0x7d8680, x, y + 12, z + 3, { rx: .8, solid: false });
+        }
+        for (let i = 0; i < 130; i++) {
+            const x = range(-390, -160), z = range(-390, -140);
+            if (Math.hypot(x + 300, z + 300) < 16 || Math.hypot(x + 340, z + 215) < 14 || (Math.abs(z + 255) < 12 && x > -262 && x < -186))
+                continue;
+            pine(x, z, range(6, 14), heightAt(x, z) - .6);
+        }
+    }
+    function park() {
+        flat(210, 210, 0x8ca26d, 268, 268, 2);
+        // Loop of hoops around the park, facing along the circle.
+        for (let i = 0; i < 14; i++) {
+            const a = i / 14 * Math.PI * 2;
+            hoop(268 + Math.cos(a) * 82, 8 + Math.sin(a * 2) * 4, 268 + Math.sin(a) * 82, 4.2, -a, i % 2 ? 0xf2b84b : 0x7fb4e0);
+        }
+        // Hoop tunnel.
+        for (let i = 0; i < 9; i++)
+            hoop(228 + i * 4, 9, 268, 3.6, Math.PI / 2, i % 2 ? 0xe58f6b : 0xeef0e4);
+        // Stacked flat hoops for vertical dives.
+        for (let i = 0; i < 5; i++)
+            hoop(300, 8 + i * 9, 268, 4.6, 0, [0xe58f6b, 0xf2b84b, 0x8fd0c8, 0x7fb4e0, 0xc99be0][i], Math.PI / 2);
+        for (const [dx, dz] of [[-5.4, 0], [5.4, 0]])
+            add('cylinder', .25, 46, .25, 0x3c5146, 300 + dx, 23, 268 + dz);
+        // Slalom poles and flags.
+        for (let i = 0; i < 10; i++) {
+            const x = 216 + i * 11, z = 228 + (i % 2 ? 5 : -5);
+            add('cylinder', .25, 14, .25, i % 2 ? 0xc8513d : 0xeef0e4, x, 7, z);
+            add('box', 3, 2, .1, i % 2 ? 0xc8513d : 0xeef0e4, x + 1.6, 12.8, z, { solid: false });
+        }
+        // Half pipe walls, cube frames and launch towers.
+        for (const [x, z, s] of [[230, 310, 9], [256, 316, 12], [288, 312, 15]])
+            for (const a of [-1, 1])
+                for (const b of [-1, 1]) {
+                    add('box', .7, s, .7, 0x7fb4e0, x + a * s / 2, s / 2, z + b * s / 2);
+                    add('box', s, .7, .7, 0x7fb4e0, x, s, z + a * s / 2);
+                    add('box', .7, .7, s, 0x7fb4e0, x + a * s / 2, s, z);
+                }
+        for (let i = 0; i < 4; i++) {
+            const h = 6 + i * 7;
+            add('cylinder', 4, h, 4, 0xc3cabd, 330, h / 2, 235 + i * 22);
+            helipad(330, h, 235 + i * 22, 6);
+        }
+        // Grandstand.
+        for (let i = 0; i < 7; i++)
+            add('box', 70, 1.4 * (i + 1), 3, i % 2 ? 0xb9c0b4 : 0x7fb4e0, 268, .7 * (i + 1), 372 + i * 3);
+        add('box', 74, .7, 24, 0xeef0e4, 268, 22, 382);
+        for (const dx of [-34, 0, 34])
+            add('box', 1, 22, 1, 0x59635b, 268 + dx, 11, 393);
+    }
+    function village() {
+        flat(8, 230, 0xb8ad8c, -270, 265, 2);
+        flat(230, 8, 0xb8ad8c, -270, 265, 2);
+        const houses = [];
+        for (let i = 0; i < 5; i++)
+            for (const side of [-1, 1]) {
+                houses.push([-370 + i * 44 + (i > 1 ? 22 : 0), 265 + side * 17], [-270 + side * 18, 175 + i * 40 + (i > 1 ? 20 : 0)]);
+            }
+        for (const [x, z] of houses) {
+            const w = range(9, 13), d = range(9, 13), h = range(5, 8);
+            add('box', w, h, d, pick([0xeae4d2, 0xd9cba8, 0xc9d0c0, 0xe0c9b0]), x, h / 2, z);
+            add('roof', w + 2.4, range(4, 6), d + 2.4, pick([0xa5503c, 0x7a4a3c, 0x596b73]), x, h + 2.4, z);
+            add('box', w + .1, 1.5, d * .4, 0x3f5560, x, h * .55, z, { solid: false });
+            add('box', 1.2, 4, 1.2, 0x8a6a58, x + w * .25, h + 4, z + d * .2);
+        }
+        // Bell tower at the crossing; the belfry is open for a tight fly-through.
+        for (const [dx, dz] of [[-3.4, -3.4], [3.4, -3.4], [-3.4, 3.4], [3.4, 3.4]])
+            add('box', 1.2, 30, 1.2, 0xe0dac8, -270 + dx, 15, 265 + dz);
+        add('box', 8, 1, 8, 0xc8bfa8, -270, 13, 265);
+        add('box', 8, 1, 8, 0xc8bfa8, -270, 21.5, 265);
+        add('roof', 10, 9, 10, 0x596b73, -270, 34.5, 265);
+        const [px, pz] = [-215, 215];
+        flat(44, 34, 0x6fa3ac, px, pz, 3);
+        add('box', 4, .6, 40, 0x9b8467, px, 3, pz);
+        const clear = (x, z) => houses.every(([hx, hz]) => Math.hypot(x - hx, z - hz) > 13) && Math.abs(x + 270) > 8 && Math.abs(z - 265) > 8 && !(Math.abs(x - px) < 25 && Math.abs(z - pz) < 22);
+        for (let i = 0; i < 210; i++) {
+            const x = range(-392, -140), z = range(140, 392);
+            if (clear(x, z))
+                random() < .6 ? pine(x, z, range(7, 17)) : roundTree(x, z, range(6, 11));
+        }
+    }
+    function surroundings() {
+        // Hot-air balloons above every district.
+        for (const [x, y, z, c] of [[-60, 55, 120, 0xd9674b], [70, 75, 150, 0xf2b84b], [-140, 60, 80, 0x7fb4e0], [130, 70, -120, 0xc99be0], [-150, 85, -130, 0xeef0e4], [180, 60, 170, 0x8fd0c8], [-190, 65, 190, 0xe58f6b], [10, 95, 380, 0x7fb4e0], [-380, 95, 60, 0xf2b84b]]) {
+            add('ball', 8, 9.5, 8, c, x, y, z);
+            add('cylinder', 8.15, 1.6, 8.15, 0xf5f0dd, x, y, z, { solid: false });
+            add('cone', 4.6, 6, 4.6, c, x, y - 9.5, z, { rx: Math.PI });
+            for (const dx of [-1, 1])
+                for (const dz of [-1, 1])
+                    add('cylinder', .06, 5, .06, 0x59483d, x + dx, y - 13, z + dz, { solid: false });
+            add('box', 2.6, 2, 2.6, 0x9b7448, x, y - 16, z);
+        }
+        // Woods along the gaps between districts.
+        for (let i = 0; i < 150; i++) {
+            const x = range(-395, 395), z = range(-395, 395), ax = Math.abs(x), az = Math.abs(z);
+            if ((ax > 108 && ax < 134 && az < 392) || (az > 108 && az < 134 && ax < 392 && ax > 12)) {
+                if (!(ax > 108 && az > 135))
+                    roundTree(x, z, range(5, 11));
+            }
+        }
+        // Mountains beyond the flight limit close the horizon.
+        for (let i = 0; i < 44; i++) {
+            const side = i % 4, t = (Math.floor(i / 4) / 10 - .5) * 1180, out = range(535, 600), h = range(70, 170), r = range(75, 115);
+            const x = side < 2 ? t : (side === 2 ? out : -out), z = side < 2 ? (side ? out : -out) : t;
+            add('cone', r, h, r, pick([0x879d7c, 0x7c9276, 0x93a688]), x, h / 2 - 4, z, { ry: range(0, 3), solid: false });
+        }
+    }
+    city();
+    harbour();
+    canyon();
+    farm();
+    industry();
+    hills();
+    park();
+    village();
+    surroundings();
+    const color = new Color();
+    for (const shape of Object.keys(parts)) {
+        const list = parts[shape];
+        if (!list.length)
+            continue;
+        const mesh = new InstancedMesh(geometries[shape], new MeshStandardMaterial({ roughness: .95, flatShading: shape === 'rock' || shape === 'cone' || shape === 'roof' }), list.length);
+        list.forEach((part, i) => { mesh.setMatrixAt(i, part.matrix); mesh.setColorAt(i, color.setHex(part.color)); });
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        group.add(mesh);
+    }
+    body.setEnabled(false);
+    return {
+        setActive(active) { group.visible = active; body.setEnabled(active); },
+        update(dt) { for (const rotor of spinners)
+            rotor.rotation.z += dt * .9; },
+        zoneAt(x, z) { return zones.reduce((best, zone) => Math.hypot(x - zone.x, z - zone.z) < Math.hypot(x - best.x, z - best.z) ? zone : best).name; },
+    };
+}
 
 const $ = (id) => document.getElementById(id);
 const host = $('scene'), viewport = $('viewport');
@@ -44304,7 +46081,7 @@ scene.add(sun);
 const mat = (color, roughness = 1) => new MeshStandardMaterial({ color, roughness });
 const grass = mat(0x809466), dark = mat(0x263e32), white = mat(0xe4e9d6), lime = mat(0xc8e68c), concrete = mat(0x9ba68c);
 function box(w, h, d, m, x, y, z) { const mesh = new Mesh(new BoxGeometry(w, h, d), m); mesh.position.set(x, y, z); mesh.castShadow = true; mesh.receiveShadow = true; scene.add(mesh); return mesh; }
-box(260, 1, 260, grass, 0, -0.5, 0);
+const field = box(260, 1, 260, grass, 0, -0.5, 0);
 box(17, .035, 11, concrete, 0, .02, 7);
 const grid = new GridHelper(200, 40, 0xa5b18e, 0x95a77e);
 grid.position.y = .03;
@@ -44324,6 +46101,7 @@ box(1, .02, .15, white, 0, .06, 7);
 // Seeded scenery keeps the training field consistent on every visit.
 let seed = 51;
 function random() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
+const fieldTrees = [];
 for (let i = 0; i < 100; i++) {
     let x = (random() - .5) * 210, z = (random() - .5) * 210;
     if (x > -15 && x < 58 && z > -72 && z < 24)
@@ -44332,7 +46110,9 @@ for (let i = 0; i < 100; i++) {
     const trunk = new Mesh(new CylinderGeometry(.25, .4, h * .5, 6), mat(0x716e4f));
     trunk.position.set(x, h * .25, z);
     scene.add(trunk);
-    const crown = new Mesh(new ConeGeometry(2 + random() * 1.5, h, 7), mat(i % 2 ? 0x566e4d : 0x677c55));
+    const r = 2 + random() * 1.5;
+    fieldTrees.push({ x, z, h, r });
+    const crown = new Mesh(new ConeGeometry(r, h, 7), mat(i % 2 ? 0x566e4d : 0x677c55));
     crown.position.set(x, h * .8, z);
     crown.castShadow = true;
     scene.add(crown);
@@ -44343,10 +46123,12 @@ for (let i = 0; i < 17; i++) {
 }
 box(.08, .08, 80, white, -15, .85, -22);
 box(.08, .08, 80, white, 53, .85, -22);
+const mountains = new Group();
+scene.add(mountains);
 for (let i = 0; i < 5; i++) {
     const mountain = new Mesh(new ConeGeometry(40, 25 + random() * 30, 5), mat(0x879d7c));
     mountain.position.set(-110 + i * 52, 5, -120 - random() * 20);
-    scene.add(mountain);
+    mountains.add(mountain);
 }
 const gateViews = [];
 for (const [i, g] of gates.entries()) {
@@ -44416,13 +46198,14 @@ scene.add(target);
 await bg.init();
 const world = new bg.World({ x: 0, y: -9.81, z: 0 });
 world.timestep = 1 / 120;
-world.createCollider(bg.ColliderDesc.cuboid(130, .5, 130).setTranslation(0, -0.5, 0));
+world.createCollider(bg.ColliderDesc.cuboid(700, .5, 700).setTranslation(0, -0.5, 0));
+const gateColliders = [];
 for (const g of gateViews) {
     for (let i = 0; i < 4; i++) {
         const m = g.children[i];
         const p = m.getWorldPosition(new Vector3());
         const dim = i < 2 ? { x: .15, y: 2.5, z: .18 } : { x: 3, y: .15, z: .18 };
-        world.createCollider(bg.ColliderDesc.cuboid(dim.x, dim.y, dim.z).setTranslation(p.x, p.y, p.z).setRotation({ x: 0, y: Math.sin(g.rotation.y / 2), z: 0, w: Math.cos(g.rotation.y / 2) }));
+        gateColliders.push(world.createCollider(bg.ColliderDesc.cuboid(dim.x, dim.y, dim.z).setTranslation(p.x, p.y, p.z).setRotation({ x: 0, y: Math.sin(g.rotation.y / 2), z: 0, w: Math.cos(g.rotation.y / 2) })));
     }
 }
 const rigid = world.createRigidBody(bg.RigidBodyDesc.dynamic().setTranslation(0, .3, 7).setLinearDamping(.45).setAngularDamping(4).setCcdEnabled(true));
@@ -44443,7 +46226,31 @@ function showBest() { $('best').textContent = bests[bestKey()] ? formatTime(best
 function notice(text) { $('notice').textContent = text; noticeUntil = performance.now() + 2200; }
 function progress() { $('gate-progress').innerHTML = course === 'race' ? gates.map((_, i) => `<span class="${i < gate ? 'done' : i === gate ? 'active' : ''}">${i < gate ? '✓' : i + 1}</span>`).join('') : ''; gateViews.forEach((g, i) => { g.visible = course === 'race'; const color = i < gate ? 0x779d72 : i === gate ? 0xd4f48d : 0xd9deca; for (let j = 0; j < 4; j++)
     g.children[j].material.color.setHex(color); }); path.visible = course === 'race'; target.visible = course === 'hover'; }
-function reset(start = false) { running = start; started = start; paused = false; time = 0; crashes = 0; gate = 0; hover = 0; cooldown = 0; yaw = 0; pitch = 0; roll = 0; keys.clear(); touch = { pitch: 0, roll: 0, yaw: 0, lift: 0 }; rigid.setTranslation({ x: 0, y: .3, z: 7 }, true); rigid.setLinvel({ x: 0, y: 0, z: 0 }, true); previous = { x: 0, y: .3, z: 7 }; $('result').classList.add('hidden'); $('start').textContent = start ? '다시 시작 ↗' : '비행 시작 ↗'; $('pause').textContent = 'Ⅱ 일시정지'; $('flight-status').textContent = start ? 'FLIGHT IN PROGRESS' : 'READY TO FLY'; $('notice').textContent = ''; progress(); showBest(); }
+// Free flight swaps the small training field for the wide map; the other modes keep the original view.
+let freeWorld;
+const sunOffset = new Vector3(-35, 65, 20);
+function applyCourse() {
+    const free = course === 'free';
+    if (free && !freeWorld)
+        freeWorld = createFreeWorld(scene, world, fieldTrees);
+    freeWorld?.setActive(free);
+    field.visible = mountains.visible = !free;
+    for (const c of gateColliders)
+        c.setEnabled(course === 'race');
+    const fog = scene.fog;
+    fog.near = free ? 180 : 80;
+    fog.far = free ? 720 : 220;
+    camera.near = free ? .2 : .1;
+    camera.far = free ? 900 : 400;
+    camera.updateProjectionMatrix();
+    sun.shadow.camera.far = free ? 500 : 180;
+    sun.shadow.camera.updateProjectionMatrix();
+    followSun(0, 0);
+    $('location').textContent = free ? 'GREENFIELD / 자유 비행 구역' : 'GREENFIELD / 연습장 01';
+}
+// The shadow area is small, so in free flight it travels with the drone in coarse steps to avoid shimmering edges.
+function followSun(x, z) { const free = course === 'free', sx = free ? Math.round(x / 10) * 10 : 0, sz = free ? Math.round(z / 10) * 10 : 0; sun.target.position.set(sx, 0, sz); sun.position.copy(sunOffset).multiplyScalar(free ? 3 : 1).add(sun.target.position); sun.target.updateMatrixWorld(); }
+function reset(start = false) { running = start; started = start; paused = false; time = 0; crashes = 0; gate = 0; hover = 0; cooldown = 0; yaw = 0; pitch = 0; roll = 0; keys.clear(); touch = { pitch: 0, roll: 0, yaw: 0, lift: 0 }; rigid.setTranslation({ x: 0, y: .3, z: 7 }, true); rigid.setLinvel({ x: 0, y: 0, z: 0 }, true); previous = { x: 0, y: .3, z: 7 }; $('result').classList.add('hidden'); $('start').textContent = start ? '다시 시작 ↗' : '비행 시작 ↗'; $('pause').textContent = 'Ⅱ 일시정지'; $('flight-status').textContent = start ? 'FLIGHT IN PROGRESS' : 'READY TO FLY'; $('notice').textContent = ''; applyCourse(); progress(); showBest(); }
 function complete() { running = false; let fresh = false; if (course === 'race' && (!bests[bestKey()] || time < bests[bestKey()])) {
     bests[bestKey()] = time;
     fresh = true;
@@ -44458,7 +46265,7 @@ $('start').onclick = () => reset(true);
 $('again').onclick = () => reset(true);
 $('pause').onclick = togglePause;
 $('camera').onclick = () => { fpv = !fpv; $('camera').innerHTML = `◉ &nbsp; ${fpv ? 'FPV 시점' : '외부 시점'} <kbd>V</kbd>`; };
-document.querySelectorAll('[data-course]').forEach(b => b.onclick = () => { course = b.dataset.course; document.querySelector('.tabs .selected')?.classList.remove('selected'); b.classList.add('selected'); $('mission').textContent = course === 'race' ? '게이트를 순서대로 통과하세요' : course === 'hover' ? '표시된 구역 위에서 10초간 유지하세요' : '자유롭게 비행 감각을 익혀보세요'; $('mission-detail').textContent = course === 'race' ? '빛나는 게이트를 따라 비행하세요 · 총 6개' : course === 'hover' ? '원 안에서 고도 3~5m, 속도 1.5m/s 이하를 유지하세요' : 'W로 전진 · ↑로 이륙 · 착륙할 때는 천천히'; reset(); });
+document.querySelectorAll('[data-course]').forEach(b => b.onclick = () => { course = b.dataset.course; document.querySelector('.tabs .selected')?.classList.remove('selected'); b.classList.add('selected'); $('mission').textContent = course === 'race' ? '게이트를 순서대로 통과하세요' : course === 'hover' ? '표시된 구역 위에서 10초간 유지하세요' : '넓은 비행 구역을 자유롭게 탐험하세요'; $('mission-detail').textContent = course === 'race' ? '빛나는 게이트를 따라 비행하세요 · 총 6개' : course === 'hover' ? '원 안에서 고도 3~5m, 속도 1.5m/s 이하를 유지하세요' : '↑로 이륙 · 앞쪽 도심 · 오른쪽 항구 · 왼쪽 협곡 · 뒤쪽 풍력 농장'; reset(); });
 $('mode').onchange = () => reset();
 for (const id of ['help', 'settings'])
     $(id).onclick = () => { if (running && !paused)
@@ -44543,14 +46350,20 @@ function step(dt) {
     world.step();
     const pos = rigid.translation();
     let hit = false;
-    world.contactPairsWith(collider, other => { if (other.handle !== collider.handle)
-        hit = true; });
+    const near = [];
+    world.contactPairsWith(collider, other => { near.push(other); });
+    for (const other of near)
+        world.contactPair(collider, other, manifold => { if (manifold.numContacts() > 0)
+            hit = true; });
     if (hit && cooldown <= 0 && beforeSpeed > 2.7) {
         crashes++;
         cooldown = 1.2;
         notice('충돌! 자세를 잡고 다시 비행하세요');
     }
-    if (Math.abs(pos.x) > 110 || Math.abs(pos.z) > 110 || pos.y > 90 || pos.y < -0.5) {
+    const limit = flightLimit(course);
+    if (course === 'free' && nearLimit(pos, limit))
+        notice('비행 구역 경계입니다 · 방향을 돌려주세요');
+    if (Math.abs(pos.x) > limit.side || Math.abs(pos.z) > limit.side || pos.y > limit.height || pos.y < -0.5) {
         crashes++;
         rigid.setTranslation({ x: 0, y: 2, z: 7 }, true);
         rigid.setLinvel({ x: 0, y: 0, z: 0 }, true);
@@ -44580,6 +46393,12 @@ new ResizeObserver(resize).observe(host);
 resize();
 renderer.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); if (running && !paused)
     togglePause(); $('loading').classList.remove('hidden'); $('loading').textContent = '그래픽 연결이 끊겼습니다. 페이지를 새로고침해 주세요.'; });
+// Pull the chase camera in front of walls that would hide the drone.
+const sight = new Vector3();
+function keepCameraClear() { if (course !== 'free')
+    return; sight.copy(camera.position).sub(drone.position); const distance = sight.length(); if (distance < .5)
+    return; sight.divideScalar(distance); const hit = world.castRay(new bg.Ray(drone.position, sight), distance, true, undefined, undefined, undefined, rigid); if (hit)
+    camera.position.copy(drone.position).addScaledVector(sight, Math.max(.6, hit.timeOfImpact - .4)); }
 let accumulator = 0, last = performance.now();
 const look = new Vector3(), wanted = new Vector3();
 function frame(now) {
@@ -44604,11 +46423,22 @@ function frame(now) {
         wanted.set(0, 4.5, 9).applyAxisAngle(new Vector3(0, 1, 0), yaw).add(drone.position);
         camera.position.lerp(wanted, 1 - Math.exp(-dt * 3));
         look.copy(drone.position).add(new Vector3(0, 1, -4).applyAxisAngle(new Vector3(0, 1, 0), yaw));
+        keepCameraClear();
         camera.lookAt(look);
     }
+    else if (course === 'free') {
+        camera.position.lerp(wanted.set(70, 75, 130), 1 - Math.exp(-dt * 2));
+        camera.lookAt(0, 20, -120);
+    }
     else {
-        camera.position.lerp(new Vector3(37, 27, 43), 1 - Math.exp(-dt * 2));
+        camera.position.lerp(wanted.set(37, 27, 43), 1 - Math.exp(-dt * 2));
         camera.lookAt(10, 0, -22);
+    }
+    if (course === 'free') {
+        followSun(p.x, p.z);
+        freeWorld?.update(dt);
+        if (started)
+            $('location').textContent = `GREENFIELD / ${freeWorld?.zoneAt(p.x, p.z)}`;
     }
     $('speed').textContent = (Math.hypot(v.x, v.y, v.z) * 3.6).toFixed(1).padStart(4, '0');
     $('altitude').textContent = Math.max(0, p.y - .24).toFixed(1);
