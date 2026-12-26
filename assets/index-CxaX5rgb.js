@@ -45603,7 +45603,15 @@ function parseSettings(text) {
     }
     catch { }
     const number = (v, min, max, fallback) => typeof v === 'number' && v >= min && v <= max ? v : fallback;
-    return { sensitivity: number(raw.sensitivity, .3, 1.7, 1), deadzone: number(raw.deadzone, .02, .3, .08), gear: raw.gear === 0 || raw.gear === 2 ? raw.gear : 1, throttle: raw.throttle === 'spring' ? 'spring' : 'hold', invincible: raw.invincible === true };
+    return {
+        sensitivity: number(raw.sensitivity, .3, 1.7, 1),
+        deadzone: number(raw.deadzone, .02, .3, .08),
+        gear: raw.gear === 0 || raw.gear === 2 ? raw.gear : 1,
+        throttle: raw.throttle === 'spring' ? 'spring' : 'hold',
+        invincible: raw.invincible === true,
+        muted: raw.muted === true,
+        fpvTilt: number(raw.fpvTilt, 0, 35, 15),
+    };
 }
 /** Visual rotor spin speed (rad/s) driven by armed/running state and throttle. */
 function rotorSpeed(running, manual, sticks, gear) {
@@ -47300,6 +47308,7 @@ function createChallengeArena(scene, world) {
                             wv.timer = wv.def.fireInterval;
                             const muzzleY = wv.def.kind === 'tank' ? 2.3 : 3.2;
                             spawnProjectile(wv.def, { x: wv.def.x, y: muzzleY, z: wv.def.z }, pos);
+                            res.fired = wv.def.kind;
                         }
                     }
                 }
@@ -47330,7 +47339,460 @@ function createChallengeArena(scene, world) {
         },
         getRingIndex() { return ringIndex; },
         getRingCount() { return layout.rings.length; },
+        getTargetPoint() { return ringIndex < layout.rings.length ? ringPosition(layout.rings[ringIndex], simTime) : null; },
         getLayout() { return layout; },
+    };
+}
+
+function createSoundEngine(initialMuted = false) {
+    let ctx = null;
+    let master = null;
+    let motorGain = null;
+    let motorOsc1 = null;
+    let motorOsc2 = null;
+    let motorFilter = null;
+    let noiseBuf = null;
+    let muted = initialMuted;
+    let lastShotTime = 0;
+    function ensure() {
+        if (ctx)
+            return ctx;
+        const AudioCtx = (window.AudioContext || window.webkitAudioContext);
+        if (!AudioCtx)
+            return null;
+        try {
+            ctx = new AudioCtx();
+            master = ctx.createGain();
+            master.gain.value = muted ? 0 : .45;
+            master.connect(ctx.destination);
+            // Continuous drone propeller hum (soft dual oscillators + lowpass filter).
+            motorFilter = ctx.createBiquadFilter();
+            motorFilter.type = 'lowpass';
+            motorFilter.frequency.value = 420;
+            motorGain = ctx.createGain();
+            motorGain.gain.value = 0;
+            motorFilter.connect(motorGain);
+            motorGain.connect(master);
+            motorOsc1 = ctx.createOscillator();
+            motorOsc1.type = 'triangle';
+            motorOsc1.frequency.value = 95;
+            motorOsc1.connect(motorFilter);
+            motorOsc1.start();
+            motorOsc2 = ctx.createOscillator();
+            motorOsc2.type = 'sawtooth';
+            motorOsc2.frequency.value = 190;
+            const subGain = ctx.createGain();
+            subGain.gain.value = .22;
+            motorOsc2.connect(subGain);
+            subGain.connect(motorFilter);
+            motorOsc2.start();
+            // Reusable short white-noise buffer for impacts and missile whoosh.
+            const len = Math.floor(ctx.sampleRate * .45);
+            noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+            const data = noiseBuf.getChannelData(0);
+            for (let i = 0; i < len; i++)
+                data[i] = Math.random() * 2 - 1;
+        }
+        catch {
+            ctx = null;
+        }
+        return ctx;
+    }
+    function unlock() {
+        const c = ensure();
+        if (c && c.state === 'suspended')
+            c.resume().catch(() => { });
+    }
+    function tone(freq, endFreq, dur, type, vol, delay = 0) {
+        if (muted || !ctx || !master || ctx.state !== 'running')
+            return;
+        const t = ctx.currentTime + delay;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, t);
+        if (endFreq !== freq)
+            osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), t + dur);
+        g.gain.setValueAtTime(.0001, t);
+        g.gain.linearRampToValueAtTime(vol, t + .012);
+        g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+        osc.connect(g);
+        g.connect(master);
+        osc.start(t);
+        osc.stop(t + dur + .02);
+    }
+    function noise(dur, cutoff, vol, q = 1) {
+        if (muted || !ctx || !master || !noiseBuf || ctx.state !== 'running')
+            return;
+        const t = ctx.currentTime;
+        const src = ctx.createBufferSource();
+        src.buffer = noiseBuf;
+        const f = ctx.createBiquadFilter();
+        f.type = 'bandpass';
+        f.frequency.setValueAtTime(cutoff, t);
+        f.Q.value = q;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(vol, t);
+        g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+        src.connect(f);
+        f.connect(g);
+        g.connect(master);
+        src.start(t);
+        src.stop(t + dur + .02);
+    }
+    return {
+        unlock,
+        setMuted(m) {
+            muted = m;
+            if (master && ctx)
+                master.gain.setTargetAtTime(muted ? 0 : .45, ctx.currentTime, .03);
+        },
+        updateMotor(spinRate, active) {
+            if (!ctx || !motorGain || !motorOsc1 || !motorOsc2 || !motorFilter)
+                return;
+            const now = ctx.currentTime;
+            if (!active || muted || spinRate <= 0 || ctx.state !== 'running') {
+                motorGain.gain.setTargetAtTime(0, now, .06);
+                return;
+            }
+            const norm = Math.max(0, Math.min(1, spinRate / 50));
+            const baseHz = 88 + norm * 185;
+            motorOsc1.frequency.setTargetAtTime(baseHz, now, .05);
+            motorOsc2.frequency.setTargetAtTime(baseHz * 2.03, now, .05);
+            motorFilter.frequency.setTargetAtTime(360 + norm * 1100, now, .06);
+            motorGain.gain.setTargetAtTime(.045 + norm * .09, now, .06);
+        },
+        playGate() {
+            tone(587.33, 587.33, .12, 'triangle', .24, 0);
+            tone(880, 1046.5, .2, 'triangle', .26, .08);
+        },
+        playShot(kind) {
+            if (!ctx)
+                return;
+            const now = ctx.currentTime;
+            if (now - lastShotTime < .09)
+                return; // throttle rapid bursts
+            lastShotTime = now;
+            if (kind === 'tank') {
+                tone(130, 38, .26, 'sawtooth', .28);
+                noise(.22, 260, .24, .8);
+            }
+            else if (kind === 'missile') {
+                tone(340, 780, .32, 'sawtooth', .14);
+                noise(.34, 1200, .22, 1.2);
+            }
+            else {
+                tone(620, 180, .07, 'square', .14);
+            }
+        },
+        playHit(heavy = false) {
+            tone(heavy ? 150 : 210, 42, heavy ? .32 : .18, 'sawtooth', heavy ? .32 : .22);
+            noise(heavy ? .28 : .14, heavy ? 420 : 700, heavy ? .3 : .2, .9);
+        },
+        playClear() {
+            const notes = [523.25, 659.25, 783.99, 1046.5];
+            notes.forEach((n, i) => tone(n, n, .24, 'triangle', .24, i * .09));
+        },
+        playFail() {
+            tone(320, 180, .2, 'sawtooth', .24, 0);
+            tone(180, 75, .38, 'sawtooth', .26, .16);
+            noise(.3, 300, .22, .7);
+        },
+        playClick() {
+            tone(740, 520, .05, 'triangle', .12);
+        },
+    };
+}
+
+function worldToMinimap(x, z, size, mapRadius = 400, pad = 12) {
+    const span = size - pad * 2;
+    const nx = Math.max(-1, Math.min(1, x / mapRadius));
+    const nz = Math.max(-1, Math.min(1, z / mapRadius));
+    return { px: pad + (nx * .5 + .5) * span, py: pad + (nz * .5 + .5) * span };
+}
+// Picks a safe aerial drop-in altitude above each landmark so teleporting never spawns inside roofs or towers.
+function safeTeleportPoint(zone) {
+    const highAltitude = {
+        '고층 도심': 80,
+        '그랜드 호텔': 70,
+        '산악과 전파탑': 95,
+        '산업 단지': 64,
+        '풍력 농장': 62,
+        '항구와 현수교': 52,
+        '대통령궁': 48,
+        '바위 협곡': 48,
+        '협곡 광산': 38,
+        '국제 비행장': 38,
+        '중앙 비행장': 14,
+    };
+    return { x: zone.x, y: highAltitude[zone.name] ?? 34, z: zone.z };
+}
+// Converts NDC (-1..1) target projection into screen coordinates, clamping off-screen or behind-camera targets to the viewport edge.
+function clampEdgeIndicator(ndcX, ndcY, behind, width, height, margin = 46) {
+    let x = behind ? -ndcX : ndcX;
+    let y = behind ? -ndcY : ndcY;
+    const onScreen = !behind && Math.abs(x) <= .94 && Math.abs(y) <= .92;
+    if (onScreen) {
+        return { onScreen: true, x: (x * .5 + .5) * width, y: (-0.5 * y + .5) * height, angle: 0 };
+    }
+    const halfW = Math.max(10, width / 2 - margin);
+    const halfH = Math.max(10, height / 2 - margin);
+    // Screen-space direction vector from center (y points down).
+    let dx = x * (width / 2);
+    let dy = -y * (height / 2);
+    if (Math.hypot(dx, dy) < 1e-4) {
+        dx = 0;
+        dy = 1;
+    }
+    const scale = Math.min(halfW / Math.max(1e-5, Math.abs(dx)), halfH / Math.max(1e-5, Math.abs(dy)));
+    dx *= scale;
+    dy *= scale;
+    return {
+        onScreen: false,
+        x: width / 2 + dx,
+        y: height / 2 + dy,
+        angle: Math.atan2(dy, dx),
+    };
+}
+
+function createMinimap(canvas, selectEl, zones, onTeleport) {
+    const size = 156;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = size * dpr;
+    canvas.height = size * dpr;
+    canvas.style.width = `${size}px`;
+    canvas.style.height = `${size}px`;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(dpr, dpr);
+    // Populate quick-teleport selector.
+    selectEl.innerHTML = '<option value="">📍 빠른 이동 (구역 선택)</option>';
+    zones.forEach((z, i) => {
+        const opt = document.createElement('option');
+        opt.value = String(i);
+        opt.textContent = z.name;
+        selectEl.append(opt);
+    });
+    selectEl.onchange = () => {
+        const idx = Number(selectEl.value);
+        if (selectEl.value !== '' && zones[idx])
+            onTeleport(zones[idx]);
+        selectEl.value = '';
+        selectEl.blur();
+    };
+    // Clicking near any zone marker on the minimap teleports straight there.
+    canvas.onclick = (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const cx = e.clientX - rect.left, cy = e.clientY - rect.top;
+        let best = null, bestDist = 18;
+        for (const z of zones) {
+            const p = worldToMinimap(z.x, z.z, size);
+            const d = Math.hypot(cx - p.px, cy - p.py);
+            if (d < bestDist) {
+                bestDist = d;
+                best = z;
+            }
+        }
+        if (best)
+            onTeleport(best);
+    };
+    return {
+        update(x, z, yaw, activeZone) {
+            ctx.clearRect(0, 0, size, size);
+            // Background radar square
+            ctx.fillStyle = 'rgba(20, 36, 28, 0.78)';
+            ctx.fillRect(0, 0, size, size);
+            // Subtle quadrant grid
+            ctx.strokeStyle = 'rgba(220, 236, 210, 0.14)';
+            ctx.lineWidth = 1;
+            for (let i = 1; i < 4; i++) {
+                const p = 12 + (size - 24) * (i / 4);
+                ctx.beginPath();
+                ctx.moveTo(p, 10);
+                ctx.lineTo(p, size - 10);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(10, p);
+                ctx.lineTo(size - 10, p);
+                ctx.stroke();
+            }
+            // Map border
+            ctx.strokeStyle = 'rgba(210, 237, 154, 0.35)';
+            ctx.strokeRect(10, 10, size - 20, size - 20);
+            // Cardinal N marker
+            ctx.fillStyle = 'rgba(210, 237, 154, 0.75)';
+            ctx.font = '600 8px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('N', size / 2, 9);
+            // 18 landmark dots
+            for (const zone of zones) {
+                const pt = worldToMinimap(zone.x, zone.z, size);
+                const isCurrent = zone.name === activeZone;
+                ctx.beginPath();
+                ctx.arc(pt.px, pt.py, isCurrent ? 4.2 : 2.6, 0, Math.PI * 2);
+                ctx.fillStyle = isCurrent ? '#d8f58d' : 'rgba(232, 238, 224, 0.72)';
+                ctx.fill();
+                if (isCurrent) {
+                    ctx.strokeStyle = '#1c3428';
+                    ctx.lineWidth = 1.2;
+                    ctx.stroke();
+                }
+            }
+            // Drone position & nose heading arrow (yaw=0 faces -Z, which is up on the minimap)
+            const me = worldToMinimap(x, z, size);
+            ctx.save();
+            ctx.translate(me.px, me.py);
+            ctx.rotate(-yaw);
+            ctx.fillStyle = '#ff6b4a';
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 1.1;
+            ctx.beginPath();
+            ctx.moveTo(0, -6.5);
+            ctx.lineTo(4.5, 5);
+            ctx.lineTo(0, 2.5);
+            ctx.lineTo(-4.5, 5);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+        },
+    };
+}
+function createFlightHud(canvas) {
+    const ctx = canvas.getContext('2d');
+    let width = 1, height = 1;
+    const euler = new Euler(0, 0, 0, 'YXZ');
+    const projVec = new Vector3();
+    const camDir = new Vector3();
+    const toTarget = new Vector3();
+    return {
+        resize(w, h) {
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            width = Math.max(1, w);
+            height = Math.max(1, h);
+            canvas.width = Math.floor(width * dpr);
+            canvas.height = Math.floor(height * dpr);
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        },
+        render({ fpv, fpvTiltDeg, attitude, camera, dronePos, targetPos, started }) {
+            ctx.clearRect(0, 0, width, height);
+            if (!started)
+                return;
+            // 1. FPV Artificial Horizon & Pitch Ladder
+            if (fpv) {
+                euler.setFromQuaternion(attitude, 'YXZ');
+                const pitchRad = euler.x;
+                const rollRad = euler.z;
+                const cx = width / 2, cy = height / 2;
+                const pxPerRad = height * .42;
+                ctx.save();
+                ctx.translate(cx, cy);
+                ctx.rotate(-rollRad);
+                // Clip artificial horizon inside central HUD zone
+                ctx.beginPath();
+                ctx.rect(-150, -115, 300, 230);
+                ctx.clip();
+                // Main 0-degree horizon line
+                const y0 = pitchRad * pxPerRad;
+                ctx.strokeStyle = 'rgba(210, 245, 140, 0.72)';
+                ctx.lineWidth = 1.8;
+                ctx.beginPath();
+                ctx.moveTo(-115, y0);
+                ctx.lineTo(-26, y0);
+                ctx.moveTo(26, y0);
+                ctx.lineTo(115, y0);
+                ctx.stroke();
+                // Pitch ladder lines every 15 degrees
+                ctx.font = '600 9px sans-serif';
+                ctx.fillStyle = 'rgba(210, 245, 140, 0.72)';
+                ctx.lineWidth = 1.2;
+                for (const deg of [-30, -15, 15, 30]) {
+                    const y = y0 - (deg * Math.PI / 180) * pxPerRad;
+                    const half = deg % 30 === 0 ? 52 : 34;
+                    ctx.setLineDash(deg < 0 ? [4, 4] : []);
+                    ctx.beginPath();
+                    ctx.moveTo(-half, y);
+                    ctx.lineTo(-18, y);
+                    ctx.moveTo(18, y);
+                    ctx.lineTo(half, y);
+                    ctx.stroke();
+                    ctx.setLineDash([]);
+                    ctx.textAlign = 'right';
+                    ctx.fillText(`${deg > 0 ? '+' : ''}${deg}`, -half - 4, y + 3);
+                    ctx.textAlign = 'left';
+                    ctx.fillText(`${deg > 0 ? '+' : ''}${deg}`, half + 4, y + 3);
+                }
+                ctx.restore();
+                // Center fixed aircraft reticle + camera uptilt label
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.82)';
+                ctx.lineWidth = 1.6;
+                ctx.beginPath();
+                ctx.moveTo(cx - 16, cy);
+                ctx.lineTo(cx - 6, cy);
+                ctx.lineTo(cx - 6, cy + 5);
+                ctx.moveTo(cx + 16, cy);
+                ctx.lineTo(cx + 6, cy);
+                ctx.lineTo(cx + 6, cy + 5);
+                ctx.stroke();
+                ctx.fillStyle = 'rgba(210, 245, 140, 0.85)';
+                ctx.font = '600 10px sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText(`FPV CAM +${Math.round(fpvTiltDeg)}°`, cx, cy + 132);
+            }
+            // 2. Next Target Gate / Ring Waypoint Indicator (both FPV and Chase view)
+            if (targetPos) {
+                const dist = Math.hypot(targetPos.x - dronePos.x, targetPos.y - dronePos.y, targetPos.z - dronePos.z);
+                camera.getWorldDirection(camDir);
+                toTarget.set(targetPos.x - camera.position.x, targetPos.y - camera.position.y, targetPos.z - camera.position.z);
+                const behind = toTarget.dot(camDir) < 0;
+                projVec.set(targetPos.x, targetPos.y, targetPos.z).project(camera);
+                const ind = clampEdgeIndicator(projVec.x, projVec.y, behind, width, height, 48);
+                ctx.save();
+                if (ind.onScreen) {
+                    // Clean target diamond & distance readout on-screen
+                    ctx.translate(ind.x, ind.y);
+                    ctx.strokeStyle = 'rgba(215, 255, 122, 0.82)';
+                    ctx.lineWidth = 1.6;
+                    ctx.beginPath();
+                    ctx.moveTo(0, -11);
+                    ctx.lineTo(11, 0);
+                    ctx.lineTo(0, 11);
+                    ctx.lineTo(-11, 0);
+                    ctx.closePath();
+                    ctx.stroke();
+                    ctx.fillStyle = 'rgba(20, 36, 26, 0.72)';
+                    ctx.fillRect(-20, -28, 40, 14);
+                    ctx.fillStyle = '#d7ff7a';
+                    ctx.font = '700 10px sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(`${Math.round(dist)}m`, 0, -18);
+                }
+                else {
+                    // Off-screen glowing directional arrow along viewport edge
+                    ctx.translate(ind.x, ind.y);
+                    ctx.save();
+                    ctx.rotate(ind.angle);
+                    ctx.fillStyle = '#d7ff7a';
+                    ctx.strokeStyle = '#182d20';
+                    ctx.lineWidth = 1.5;
+                    ctx.beginPath();
+                    ctx.moveTo(13, 0);
+                    ctx.lineTo(-8, -8);
+                    ctx.lineTo(-4, 0);
+                    ctx.lineTo(-8, 8);
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.stroke();
+                    ctx.restore();
+                    ctx.fillStyle = 'rgba(20, 36, 26, 0.78)';
+                    ctx.fillRect(-20, 12, 40, 14);
+                    ctx.fillStyle = '#d7ff7a';
+                    ctx.font = '700 10px sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(`${Math.round(dist)}m`, 0, 22);
+                }
+                ctx.restore();
+            }
+        },
     };
 }
 
@@ -47508,7 +47970,7 @@ for (const g of gateViews) {
 const rigid = world.createRigidBody(bg.RigidBodyDesc.dynamic().setTranslation(0, .3, 7).setLinearDamping(.45).setAngularDamping(4).setCcdEnabled(true));
 const collider = world.createCollider(bg.ColliderDesc.ball(.24).setMass(.8).setRestitution(.12), rigid);
 rigid.lockRotations(true, true);
-const attitude = new Quaternion(), turn = new Quaternion(), euler = new Euler(0, 0, 0, 'YXZ'), bodyRate = new Vector3(), nose = new Vector3(), up = new Vector3();
+const attitude = new Quaternion(), turn = new Quaternion(), fpvTiltQuat = new Quaternion(), euler = new Euler(0, 0, 0, 'YXZ'), bodyRate = new Vector3(), nose = new Vector3(), up = new Vector3(), axisX = new Vector3(1, 0, 0);
 let viewYaw = 0;
 let yaw = 0, pitch = 0, roll = 0, running = false, paused = false, started = false, fpv = false, time = 0, crashes = 0, gate = 0, hover = 0, cooldown = 0, course = 'race', tierIndex = 0, hp = MAX_HP, flashUntil = 0, previous = { x: 0, y: .3, z: 7 }, noticeUntil = 0;
 const keys = new Set();
@@ -47526,6 +47988,16 @@ function saveSettings() { try {
     localStorage.setItem('drift-settings', JSON.stringify(settings));
 }
 catch { } }
+const sound = createSoundEngine(settings.muted);
+for (const ev of ['pointerdown', 'keydown'])
+    window.addEventListener(ev, () => sound.unlock(), { passive: true });
+function showMute() { $('mute').innerHTML = `${settings.muted ? '🔇 음소거' : '🔊 소리'} <kbd>M</kbd>`; }
+function toggleMute() { settings.muted = !settings.muted; sound.setMuted(settings.muted); saveSettings(); showMute(); if (!settings.muted) {
+    sound.unlock();
+    sound.playClick();
+} }
+showMute();
+const flightHud = createFlightHud($('fpv-hud'));
 let bests = {};
 try {
     bests = JSON.parse(localStorage.getItem('drift-best') || '{}');
@@ -47540,7 +48012,7 @@ function setGear(next) { const gear = Math.max(0, Math.min(2, next)); if (gear =
     return; settings.gear = gear; saveSettings(); if (!running)
     topGear = gear;
 else if (gear > topGear)
-    topGear = gear; showGear(); showBest(); const g = gears[gear]; notice(mode() === 'manual' ? `${g.letter} · 추력 제한 ${Math.round(g.power * 100)}%` : `${g.letter} ${g.name} · 최고 ${Math.round(g.speed * 3.6)} km/h`); }
+    topGear = gear; showGear(); showBest(); sound.playClick(); const g = gears[gear]; notice(mode() === 'manual' ? `${g.letter} · 추력 제한 ${Math.round(g.power * 100)}%` : `${g.letter} ${g.name} · 최고 ${Math.round(g.speed * 3.6)} km/h`); }
 function showBest() { $('best').textContent = bests[bestKey()] ? formatTime(bests[bestKey()]) : '첫 기록을 만들어보세요'; }
 function notice(text) { $('notice').textContent = text; noticeUntil = performance.now() + 2200; }
 function showHp() { const on = course === 'challenge'; $('hp-wrap').classList.toggle('hidden', !on); if (!on)
@@ -47580,6 +48052,7 @@ function applyCourse() {
     field.visible = mountains.visible = fieldTreeGroup.visible = !free && !challenge;
     for (const c of gateColliders)
         c.setEnabled(course === 'race');
+    $('minimap-panel').classList.toggle('hidden', !free);
     const skyHex = challenge ? 0x465259 : 0xb9c9b7;
     scene.background.setHex(skyHex);
     renderer.setClearColor(skyHex);
@@ -47597,11 +48070,21 @@ function applyCourse() {
     showTierUI();
     showHp();
 }
+function teleportToZone(zone) { if (course !== 'free')
+    return; if (!started) {
+    running = true;
+    started = true;
+    paused = false;
+    $('start').textContent = '다시 시작 ↗';
+    $('pause').textContent = 'Ⅱ 일시정지';
+    $('flight-status').textContent = 'FLIGHT IN PROGRESS';
+} const p = safeTeleportPoint(zone); rigid.setTranslation(p, true); rigid.setLinvel({ x: 0, y: 0, z: 0 }, true); pitch = 0; roll = 0; bodyRate.set(0, 0, 0); attitude.setFromEuler(euler.set(0, yaw, 0, 'YXZ')); throttle = holdsThrottle() ? 0 : throttle; previous = { ...p }; followSun(p.x, p.z); sound.unlock(); sound.playClick(); $('location').textContent = `GREENFIELD / ${zone.name}`; notice(`📍 ${zone.name} 구역으로 이동`); }
+const minimap = createMinimap($('minimap'), $('teleport'), FREE_ZONES, teleportToZone);
 // The shadow area is small, so in wide maps it travels with the drone in coarse steps to avoid shimmering edges.
 function followSun(x, z) { const wide = course === 'free' || course === 'challenge', sx = wide ? Math.round(x / 10) * 10 : 0, sz = wide ? Math.round(z / 10) * 10 : 0; sun.target.position.set(sx, 0, sz); sun.position.copy(sunOffset).multiplyScalar(wide ? 3 : 1).add(sun.target.position); sun.target.updateMatrixWorld(); }
 function reset(start = false) { running = start; started = start; paused = false; time = 0; crashes = 0; gate = 0; hover = 0; hp = MAX_HP; flashUntil = 0; cooldown = 0; yaw = 0; pitch = 0; roll = 0; attitude.identity(); bodyRate.set(0, 0, 0); viewYaw = 0; topGear = settings.gear; throttle = -1; keys.clear(); for (const key of ['pitch', 'roll', 'yaw', 'lift'])
     keyStick[key] = 0; touch = { pitch: 0, roll: 0, yaw: 0, lift: 0 }; document.querySelectorAll('.touch-stick').forEach(s => s.dispatchEvent(new Event('recenter'))); rigid.setLinearDamping(mode() === 'beginner' ? ASSIST_DAMPING : ACRO_DAMPING); showGear(); rigid.setTranslation({ x: 0, y: .3, z: 7 }, true); rigid.setLinvel({ x: 0, y: 0, z: 0 }, true); previous = { x: 0, y: .3, z: 7 }; $('result').classList.add('hidden'); $('next-tier').classList.add('hidden'); $('damage-flash').classList.remove('active'); $('start').textContent = start ? '다시 시작 ↗' : '비행 시작 ↗'; $('pause').textContent = 'Ⅱ 일시정지'; $('flight-status').textContent = start ? 'FLIGHT IN PROGRESS' : 'READY TO FLY'; $('notice').textContent = ''; applyCourse(); challengeArena?.reset(); progress(); showBest(); showHp(); }
-function complete() { running = false; let fresh = false; if ((course === 'race' || course === 'challenge') && (!bests[bestKey()] || time < bests[bestKey()])) {
+function complete() { running = false; sound.playClear(); let fresh = false; if ((course === 'race' || course === 'challenge') && (!bests[bestKey()] || time < bests[bestKey()])) {
     bests[bestKey()] = time;
     fresh = true;
     try {
@@ -47609,14 +48092,15 @@ function complete() { running = false; let fresh = false; if ((course === 'race'
     }
     catch { }
 } $('result-tag').textContent = course === 'challenge' ? 'STAGE CLEAR' : 'FLIGHT COMPLETE'; $('result-title').textContent = course === 'challenge' ? `${CHALLENGE_TIERS[tierIndex].name} 단계 클리어!` : '멋진 비행이었어요.'; $('result-text').textContent = `${formatTime(time)} · 충돌 ${crashes}회${course === 'challenge' ? ` · 남은 체력 ${settings.invincible ? '무적' : `${Math.round(hp)} HP`}` : ''}${fresh ? ' · 새로운 최고 기록!' : ''}`; $('next-tier').classList.toggle('hidden', !(course === 'challenge' && tierIndex < CHALLENGE_TIERS.length - 1)); $('result').classList.remove('hidden'); $('flight-status').textContent = course === 'challenge' ? 'STAGE CLEAR' : 'FLIGHT COMPLETE'; showBest(); }
-function failChallenge(reason) { running = false; $('result-tag').textContent = 'DRONE DESTROYED'; $('result-title').textContent = '기체가 파괴되었습니다!'; $('result-text').textContent = `${CHALLENGE_TIERS[tierIndex].name} 단계 · ${reason ?? '장애물 피격'} · 링 ${challengeArena?.getRingIndex() ?? 0}/${challengeArena?.getRingCount() ?? 0} 통과`; $('next-tier').classList.add('hidden'); $('result').classList.remove('hidden'); $('flight-status').textContent = 'DESTROYED'; }
+function failChallenge(reason) { running = false; sound.playFail(); $('result-tag').textContent = 'DRONE DESTROYED'; $('result-title').textContent = '기체가 파괴되었습니다!'; $('result-text').textContent = `${CHALLENGE_TIERS[tierIndex].name} 단계 · ${reason ?? '장애물 피격'} · 링 ${challengeArena?.getRingIndex() ?? 0}/${challengeArena?.getRingCount() ?? 0} 통과`; $('next-tier').classList.add('hidden'); $('result').classList.remove('hidden'); $('flight-status').textContent = 'DESTROYED'; }
 function togglePause() { if (!started || !$('result').classList.contains('hidden'))
     return; paused = !paused; keys.clear(); $('pause').textContent = paused ? '▶ 계속하기' : 'Ⅱ 일시정지'; $('flight-status').textContent = paused ? 'PAUSED' : 'FLIGHT IN PROGRESS'; }
 $('start').onclick = () => reset(true);
 $('again').onclick = () => reset(true);
 $('next-tier').onclick = () => { tierIndex = clampTier(tierIndex + 1); challengeArena?.loadTier(tierIndex); reset(true); };
 $('pause').onclick = togglePause;
-$('camera').onclick = () => { fpv = !fpv; $('camera').innerHTML = `◉ &nbsp; ${fpv ? 'FPV 시점' : '외부 시점'} <kbd>V</kbd>`; };
+$('mute').onclick = toggleMute;
+$('camera').onclick = () => { fpv = !fpv; sound.playClick(); $('camera').innerHTML = `◉ &nbsp; ${fpv ? 'FPV 시점' : '외부 시점'} <kbd>V</kbd>`; };
 const tierList = $('tier-list');
 CHALLENGE_TIERS.forEach((t, i) => { const btn = document.createElement('button'); btn.textContent = `${i + 1}. ${t.name}`; btn.onclick = () => { tierIndex = i; challengeArena?.loadTier(i); reset(); }; tierList.append(btn); });
 document.querySelectorAll('[data-course]').forEach(b => b.onclick = () => { course = b.dataset.course; document.querySelector('.tabs .selected')?.classList.remove('selected'); b.classList.add('selected'); if (course !== 'challenge') {
@@ -47628,11 +48112,12 @@ for (const id of ['help', 'settings'])
     $(id).onclick = () => { if (running && !paused)
         togglePause(); $('dialog').showModal(); };
 $('close-dialog').onclick = () => $('dialog').close();
-const sensitivityInput = $('sensitivity'), deadzoneInput = $('deadzone'), throttleInput = $('throttle-mode'), invincibleInput = $('invincible');
-function showSettings() { sensitivityInput.value = String(settings.sensitivity); deadzoneInput.value = String(settings.deadzone); throttleInput.value = settings.throttle; invincibleInput.checked = settings.invincible; $('sens-value').textContent = settings.sensitivity.toFixed(1); $('dead-value').textContent = settings.deadzone.toFixed(2); showHp(); }
+const sensitivityInput = $('sensitivity'), deadzoneInput = $('deadzone'), fpvTiltInput = $('fpv-tilt'), throttleInput = $('throttle-mode'), invincibleInput = $('invincible');
+function showSettings() { sensitivityInput.value = String(settings.sensitivity); deadzoneInput.value = String(settings.deadzone); fpvTiltInput.value = String(settings.fpvTilt); throttleInput.value = settings.throttle; invincibleInput.checked = settings.invincible; $('sens-value').textContent = settings.sensitivity.toFixed(1); $('dead-value').textContent = settings.deadzone.toFixed(2); $('tilt-value').textContent = `${Math.round(settings.fpvTilt)}°`; showHp(); }
 showSettings();
 sensitivityInput.oninput = () => { settings.sensitivity = +sensitivityInput.value; showSettings(); saveSettings(); };
 deadzoneInput.oninput = () => { settings.deadzone = +deadzoneInput.value; showSettings(); saveSettings(); };
+fpvTiltInput.oninput = () => { settings.fpvTilt = +fpvTiltInput.value; showSettings(); saveSettings(); };
 throttleInput.onchange = () => { settings.throttle = throttleInput.value === 'spring' ? 'spring' : 'hold'; saveSettings(); if (mode() === 'manual')
     reset(); };
 invincibleInput.onchange = () => { settings.invincible = invincibleInput.checked; showSettings(); saveSettings(); };
@@ -47646,6 +48131,8 @@ window.addEventListener('keydown', e => { if (!$('dialog').open && !['INPUT', 'S
             reset(true);
         if (e.code === 'KeyV')
             $('camera').click();
+        if (e.code === 'KeyM')
+            toggleMute();
         const gearKey = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code.replace('Numpad', 'Digit'));
         if (gearKey >= 0)
             setGear(gearKey);
@@ -47776,6 +48263,7 @@ function step(dt) {
     if (hit && cooldown <= 0 && beforeSpeed > 2.7) {
         crashes++;
         cooldown = 1.2;
+        sound.playHit(false);
         notice('충돌! 자세를 잡고 다시 비행하세요');
     }
     const limit = flightLimit(course);
@@ -47796,6 +48284,7 @@ function step(dt) {
     }
     if (course === 'race' && gate < gates.length && crossesGate(previous, pos, gates[gate], gateExit(gate))) {
         gate++;
+        sound.playGate();
         notice(`${gate} / ${gates.length} 게이트 통과`);
         progress();
         if (gate === gates.length)
@@ -47803,7 +48292,10 @@ function step(dt) {
     }
     if (course === 'challenge' && challengeArena) {
         const ar = challengeArena.step(dt, previous, pos, running, paused);
+        if (ar.fired)
+            sound.playShot(ar.fired);
         if (ar.ringPassed) {
+            sound.playGate();
             notice(`${ar.ringPassed} / ${challengeArena.getRingCount()} 링 통과!`);
             progress();
             if (ar.completed) {
@@ -47813,11 +48305,13 @@ function step(dt) {
         }
         if (ar.damage > 0) {
             if (settings.invincible) {
+                sound.playClick();
                 notice(`${ar.hitReason ?? '피격'} (무적 보호)`);
             }
             else {
                 hp = applyDamage(hp, ar.damage);
                 crashes++;
+                sound.playHit(true);
                 showHp();
                 flashUntil = performance.now() + 260;
                 $('damage-flash').classList.add('active');
@@ -47842,7 +48336,7 @@ function step(dt) {
     }
     previous = { x: pos.x, y: pos.y, z: pos.z };
 }
-function resize() { const w = host.clientWidth, h = host.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+function resize() { const w = host.clientWidth, h = host.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); flightHud.resize(w, h); }
 new ResizeObserver(resize).observe(host);
 resize();
 renderer.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); if (running && !paused)
@@ -47869,14 +48363,16 @@ function frame(now) {
     drone.position.set(p.x, p.y, p.z);
     drone.quaternion.copy(attitude);
     const spin = rotorSpeed(running && !paused, mode() === 'manual', input, gears[settings.gear]);
+    sound.updateMotor(spin, running && !paused);
     if (spin > 0)
         for (const r of rotors)
             r.rotation.y += spin * r.userData.dir * dt;
     viewYaw = mode() === 'beginner' ? yaw : viewYaw + Math.atan2(Math.sin(yaw - viewYaw), Math.cos(yaw - viewYaw)) * (1 - Math.exp(-dt * 8));
     drone.visible = !fpv;
     if (fpv) {
+        fpvTiltQuat.setFromAxisAngle(axisX, settings.fpvTilt * Math.PI / 180);
         camera.position.copy(drone.position).add(new Vector3(0, .12, -0.2).applyQuaternion(attitude));
-        camera.quaternion.copy(attitude);
+        camera.quaternion.copy(attitude).multiply(fpvTiltQuat);
     }
     else if (started) {
         wanted.set(0, 4.5, 9).applyAxisAngle(new Vector3(0, 1, 0), viewYaw).add(drone.position);
@@ -47901,14 +48397,17 @@ function frame(now) {
         followSun(p.x, p.z);
         if (!paused)
             freeWorld?.update(dt);
+        const zoneName = freeWorld?.zoneAt(p.x, p.z) ?? '자유 비행 구역';
         if (started)
-            $('location').textContent = `GREENFIELD / ${freeWorld?.zoneAt(p.x, p.z)}`;
+            $('location').textContent = `GREENFIELD / ${zoneName}`;
+        minimap.update(p.x, p.z, viewYaw, zoneName);
     }
     if (course === 'challenge') {
         followSun(p.x, p.z);
         if (!running && !paused)
             challengeArena?.step(dt, p, p, false, false);
     }
+    const nextTarget = course === 'race' ? (gate < gates.length ? gates[gate] : null) : course === 'challenge' ? (challengeArena?.getTargetPoint() ?? null) : course === 'hover' ? { x: 0, y: 4, z: -6 } : null;
     $('speed').textContent = (Math.hypot(v.x, v.y, v.z) * 3.6).toFixed(1).padStart(4, '0');
     $('altitude').textContent = Math.max(0, p.y - .24).toFixed(1);
     $('timer').textContent = formatTime(time);
@@ -47918,6 +48417,7 @@ function frame(now) {
     if (now > flashUntil)
         $('damage-flash').classList.remove('active');
     renderer.render(scene, camera);
+    flightHud.render({ fpv, fpvTiltDeg: settings.fpvTilt, attitude, camera, dronePos: p, targetPos: nextTarget, started });
 }
 reset();
 $('loading').classList.add('hidden');
