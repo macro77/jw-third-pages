@@ -45536,7 +45536,7 @@ function crossesGate(a, b, g, next) {
 }
 function axis(value, deadzone) { return Math.abs(value) <= deadzone ? 0 : Math.sign(value) * (Math.abs(value) - deadzone) / (1 - deadzone); }
 function formatTime(time) { return `${String(Math.floor(time / 60)).padStart(2, '0')}:${(time % 60).toFixed(1).padStart(4, '0')}`; }
-function flightLimit(course) { return course === 'free' ? { side: 400, height: 180 } : { side: 110, height: 90 }; }
+function flightLimit(course) { return course === 'free' ? { side: 400, height: 180 } : course === 'challenge' ? { side: 400, height: 150 } : { side: 110, height: 90 }; }
 function nearLimit(p, limit, margin = 30) { return Math.max(Math.abs(p.x), Math.abs(p.z)) > limit.side - margin || p.y > limit.height - margin / 2; }
 
 // Flight feel, kept free of rendering so it can be tested on its own.
@@ -45603,16 +45603,39 @@ function parseSettings(text) {
     }
     catch { }
     const number = (v, min, max, fallback) => typeof v === 'number' && v >= min && v <= max ? v : fallback;
-    return { sensitivity: number(raw.sensitivity, .3, 1.7, 1), deadzone: number(raw.deadzone, .02, .3, .08), gear: raw.gear === 0 || raw.gear === 2 ? raw.gear : 1, throttle: raw.throttle === 'spring' ? 'spring' : 'hold' };
+    return { sensitivity: number(raw.sensitivity, .3, 1.7, 1), deadzone: number(raw.deadzone, .02, .3, .08), gear: raw.gear === 0 || raw.gear === 2 ? raw.gear : 1, throttle: raw.throttle === 'spring' ? 'spring' : 'hold', invincible: raw.invincible === true };
+}
+/** Visual rotor spin speed (rad/s) driven by armed/running state and throttle. */
+function rotorSpeed(running, manual, sticks, gear) {
+    if (!running)
+        return 0;
+    if (manual)
+        return 8 + (acroThrust(sticks.lift, gear) / MAX_THRUST) * 44;
+    return Math.max(12, 24 + sticks.lift * 10 + Math.min(1, Math.hypot(sticks.pitch, sticks.roll)) * 9);
 }
 
-const zones = [
-    { name: '중앙 비행장', x: 0, z: 0 }, { name: '고층 도심', x: 0, z: -250 }, { name: '항구와 현수교', x: 265, z: 0 },
-    { name: '바위 협곡', x: -265, z: 0 }, { name: '풍력 농장', x: 0, z: 250 }, { name: '산업 단지', x: 270, z: -265 },
-    { name: '구릉과 전파탑', x: -270, z: -265 }, { name: '프리스타일 파크', x: 270, z: 265 }, { name: '숲속 마을', x: -270, z: 265 },
+const FREE_ZONES = [
+    { name: '중앙 비행장', x: 0, z: -10 },
+    { name: '고층 도심', x: -15, z: -255 },
+    { name: '그랜드 호텔', x: 100, z: -170 },
+    { name: '상가 거리', x: -72, z: -110 },
+    { name: '군사 기지', x: 102, z: -82 },
+    { name: '문화재 단지', x: -84, z: -46 },
+    { name: '외교 단지', x: -82, z: 46 },
+    { name: '그린필드 학교', x: -82, z: 108 },
+    { name: '대통령궁', x: 82, z: 80 },
+    { name: '항구와 현수교', x: 265, z: 0 },
+    { name: '바위 협곡', x: -265, z: 0 },
+    { name: '협곡 광산', x: -265, z: -88 },
+    { name: '풍력 농장', x: -50, z: 255 },
+    { name: '국제 비행장', x: 108, z: 265 },
+    { name: '산업 단지', x: 270, z: -265 },
+    { name: '산악과 전파탑', x: -270, z: -265 },
+    { name: '프리스타일 파크', x: 270, z: 265 },
+    { name: '숲속 마을 · 대저택', x: -270, z: 265 },
 ];
 const HOOP_TUBE = .07;
-function createFreeWorld(scene, world, fieldTrees) {
+function createFreeWorld(scene, world, fieldTrees = []) {
     const group = new Group();
     group.visible = false;
     scene.add(group);
@@ -45624,11 +45647,13 @@ function createFreeWorld(scene, world, fieldTrees) {
     };
     const parts = { box: [], cylinder: [], cone: [], roof: [], rock: [], ball: [], hoop: [] };
     const spinners = [];
+    const radarSpinners = [];
+    const vehicles = [];
     let seed = 2024;
     const random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
     const range = (min, max) => min + random() * (max - min);
     const pick = (values) => values[Math.floor(random() * values.length)];
-    // Sizes are full width/height/depth for boxes and roofs, and radius/height/radius (or radii) for round shapes.
+    // Sizes are full width/height/depth for boxes and roofs, and radius/height/radius for round shapes.
     function add(shape, sx, sy, sz, color, x, y, z, options = {}) {
         const rotation = new Quaternion().setFromEuler(new Euler(options.rx ?? 0, options.ry ?? 0, options.rz ?? 0, 'YXZ'));
         parts[shape].push({ color, matrix: new Matrix4().compose(new Vector3(x, y, z), rotation, new Vector3(sx, sy, sz)) });
@@ -45655,7 +45680,6 @@ function createFreeWorld(scene, world, fieldTrees) {
         if (desc)
             world.createCollider(desc.setTranslation(x, y, z).setRotation(rotation), body);
     }
-    // Ground decals are pushed towards the camera in depth so they never flicker from far away.
     function flat(w, d, color, x, z, layer = 1) {
         const mesh = new Mesh(new PlaneGeometry(w, d).rotateX(-Math.PI / 2), new MeshStandardMaterial({ color, roughness: 1, polygonOffset: true, polygonOffsetFactor: -layer, polygonOffsetUnits: -layer * 4 }));
         mesh.position.set(x, .01 * layer, z);
@@ -45670,18 +45694,19 @@ function createFreeWorld(scene, world, fieldTrees) {
     }
     function pine(x, z, h, y = 0) {
         add('cylinder', .35, h * .5, .35, 0x716e4f, x, y + h * .25, z);
-        const crown = pick([0x566e4d, 0x677c55, 0x4d6849, 0x73875a]);
+        const crown = pick([0x4d6849, 0x566e4d, 0x677c55, 0x3f5e42, 0x73875a]);
         add('cone', h * .3, h * .65, h * .3, crown, x, y + h * .6, z);
         add('cone', h * .2, h * .45, h * .2, crown, x, y + h * .87, z);
     }
-    function roundTree(x, z, h) {
+    function roundTree(x, z, h, palette = [0x7f9a5c, 0x8fa765, 0xb79a55, 0xa9824c]) {
         add('cylinder', .3, h * .6, .3, 0x7a6f52, x, h * .3, z);
-        add('ball', h * .3, h * .3, h * .3, pick([0x7f9a5c, 0x8fa765, 0xb79a55, 0xa9824c]), x, h * .75, z);
+        add('ball', h * .3, h * .3, h * .3, pick(palette), x, h * .75, z);
     }
-    // rx tips a hoop flat, ry turns the direction it is flown through (0 = along z).
+    function blossomTree(x, z, h) {
+        roundTree(x, z, h, [0xe9b7c4, 0xf1cbd5, 0xdf9eb0]);
+    }
     function hoop(x, y, z, r, ry = 0, color = 0xf2b84b, rx = 0) {
         add('hoop', r, r, r, color, x, y, z, { ry, rx });
-        // Legs stand at the sides so the line below the hoop stays open.
         if (!rx)
             for (const side of [-1, 1])
                 add('cylinder', .12, y, .12, 0x3c5146, x + Math.cos(ry) * r * side * 1.04, y / 2, z - Math.sin(ry) * r * side * 1.04);
@@ -45694,21 +45719,86 @@ function createFreeWorld(scene, world, fieldTrees) {
         for (const [dx, w, d] of [[-r * .22, r * .1, r * .8], [r * .22, r * .1, r * .8], [0, r * .44, r * .1]])
             add('box', w, .04, d, 0xe8edc8, x + dx, y + .36, z, { solid: false });
     }
+    function flagpole(x, y, z, flagColor, h = 11) {
+        add('cylinder', .1, h, .1, 0xeef0e4, x, y + h / 2, z);
+        add('box', 2.4, 1.5, .08, flagColor, x + 1.25, y + h - .9, z, { solid: false });
+    }
+    function parkedCar(x, y, z, ry, kind = 'car', color) {
+        const c = color ?? (kind === 'taxi' ? 0xf2c12e : kind === 'bus' ? pick([0x2d68a8, 0x3c8a56, 0xe5b04b]) : pick([0xc8513d, 0xe8edc8, 0x3f6b8a, 0x39443e, 0xb8bfae, 0x6e8c68]));
+        if (kind === 'bus') {
+            add('box', 2.6, 2.8, 9.6, c, x, y + 1.6, z, { ry });
+            add('box', 2.66, 1.1, 8.8, 0x273842, x, y + 2.05, z, { ry, solid: false });
+            add('box', 1.8, .35, 4.2, 0xeef0e4, x, y + 3.15, z, { ry, solid: false });
+        }
+        else {
+            add('box', 2.0, 1.0, 4.3, c, x, y + .7, z, { ry });
+            add('box', 1.75, .7, 2.2, 0x2c3a40, x, y + 1.5, z, { ry, solid: false });
+            if (kind === 'taxi')
+                add('box', .7, .28, .35, 0xfff3b0, x, y + 1.95, z, { ry, solid: false });
+        }
+    }
+    // Animated moving cars, taxis, and buses with solid kinematic colliders.
+    const vBox = geometries.box;
+    function spawnTraffic(kind, ax, az, bx, bz, y, speed, phase, color) {
+        const mesh = new Group();
+        const c = color ?? (kind === 'taxi' ? 0xf2c12e : kind === 'bus' ? pick([0x2d68a8, 0x3c8a56, 0xe5b04b]) : pick([0xc8513d, 0xe8edc8, 0x3f6b8a, 0x4a5550, 0xd67c3b]));
+        const bodyMat = new MeshStandardMaterial({ color: c, roughness: .75 });
+        const glassMat = new MeshStandardMaterial({ color: 0x24343e, roughness: .35 });
+        const lightMat = new MeshBasicMaterial({ color: 0xfff5c0 });
+        const wheelMat = new MeshStandardMaterial({ color: 0x1f2624, roughness: .9 });
+        const width = kind === 'bus' ? 2.6 : 2.0, height = kind === 'bus' ? 3.0 : 1.7, length = kind === 'bus' ? 9.8 : 4.4;
+        const addPart = (w, h, d, m, px, py, pz) => {
+            const p = new Mesh(vBox, m);
+            p.scale.set(w, h, d);
+            p.position.set(px, py, pz);
+            p.castShadow = true;
+            mesh.add(p);
+        };
+        if (kind === 'bus') {
+            addPart(2.6, 2.5, 9.6, bodyMat, 0, 1.55, 0);
+            addPart(2.65, 1.0, 8.8, glassMat, 0, 2.0, 0);
+            addPart(1.6, .35, 3.8, new MeshStandardMaterial({ color: 0xeef0e4 }), 0, 2.95, 0);
+            addPart(2.2, .25, .1, lightMat, 0, .95, 4.82);
+            for (const wx of [-1.25, 1.25])
+                for (const wz of [-3.2, 3.2])
+                    addPart(.28, .8, .8, wheelMat, wx, .4, wz);
+        }
+        else {
+            addPart(2.0, .95, 4.3, bodyMat, 0, .72, 0);
+            addPart(1.72, .68, 2.15, glassMat, 0, 1.48, -0.15);
+            addPart(1.65, .22, .1, lightMat, 0, .78, 2.16);
+            if (kind === 'taxi')
+                addPart(.72, .28, .34, lightMat, 0, 1.94, -0.15);
+            for (const wx of [-0.96, .96])
+                for (const wz of [-1.3, 1.3])
+                    addPart(.24, .62, .62, wheelMat, wx, .32, wz);
+        }
+        const ry = Math.atan2(bx - ax, bz - az);
+        const ix = ax + (bx - ax) * phase, iz = az + (bz - az) * phase;
+        mesh.position.set(ix, y, iz);
+        mesh.rotation.y = ry;
+        group.add(mesh);
+        const kb = world.createRigidBody(bg.RigidBodyDesc.kinematicPositionBased().setTranslation(ix, y + height / 2, iz).setRotation({ x: 0, y: Math.sin(ry / 2), z: 0, w: Math.cos(ry / 2) }));
+        world.createCollider(bg.ColliderDesc.cuboid(width / 2, height / 2, length / 2), kb);
+        kb.setEnabled(false);
+        vehicles.push({ mesh, body: kb, ax, az, bx, bz, speed, t: phase, width, height, length });
+    }
     flat(1500, 1500, 0x809466, 0, 0, 0);
-    // Trees and fences of the training field are decoration in the other modes; make them solid here.
+    // Training fences are solid here; optional fieldTrees stay supported if passed.
     for (const t of fieldTrees) {
         world.createCollider(bg.ColliderDesc.cylinder(t.h * .25, .35).setTranslation(t.x, t.h * .25, t.z), body);
         world.createCollider(bg.ColliderDesc.cone(t.h / 2, t.r).setTranslation(t.x, t.h * .8, t.z), body);
     }
     for (const x of [-15, 53])
         world.createCollider(bg.ColliderDesc.cuboid(.06, .55, 41).setTranslation(x, .55, -22), body);
-    // Hoop trails lead from the training field towards each district.
+    // Hoop trails lead from the training field towards each major direction.
     for (let i = 0; i < 3; i++) {
         hoop(0, 6 + i * 3, -110 - i * 13, 4);
         hoop(0, 6 + i * 2, 62 + i * 24, 4, 0, 0x8fd0c8);
         hoop(88 + i * 22, 6 + i * 3, 0, 4, Math.PI / 2, 0x7fb4e0);
         hoop(-62 - i * 28, 6 + i * 2, 0, 4, Math.PI / 2, 0xe58f6b);
     }
+    const containers = [0xc8513d, 0x3f6b8a, 0xe5b04b, 0x5f8f6b, 0x8a8f96, 0xa5603c];
     function city() {
         flat(250, 220, 0x6c756e, 0, -250, 2);
         for (let i = 0; i < 7; i++)
@@ -45720,13 +45810,38 @@ function createFreeWorld(scene, world, fieldTrees) {
             for (let row = 0; row < 5; row++) {
                 const x = -100 + col * 40, z = -170 - row * 40;
                 flat(29, 29, 0xa3aa98, x, z, 3);
-                if (col === 4 && row === 1) { // park with an obelisk
+                if (col === 4 && row === 1) { // park with an obelisk & blossom trees
                     flat(27, 27, 0x7f9a5c, x, z, 4);
                     add('cylinder', 5, 1, 5, 0xc8cdbb, x, .5, z);
                     add('box', 2.2, 16, 2.2, 0xd8d9c9, x, 9, z);
                     add('roof', 2.2, 2, 2.2, 0xe5c468, x, 18, z);
                     for (const [dx, dz] of [[-10, -10], [10, -10], [-10, 10], [10, 10], [0, 11], [0, -11]])
-                        roundTree(x + dx, z + dz, range(5, 8));
+                        blossomTree(x + dx, z + dz, range(5, 8));
+                    continue;
+                }
+                if (col === 5 && row === 0) { // Grand Hotel (호텔)
+                    flat(32, 32, 0xbec4b4, x, z, 4);
+                    // Podium & porte-cochere entrance
+                    add('box', 28, 8, 24, 0xebe4d1, x, 4, z);
+                    add('box', 12, 1, 7, 0xd4af5a, x, 5.2, z + 14.5);
+                    for (const dx of [-5, 5])
+                        add('cylinder', .4, 5, .4, 0xeef0e4, x + dx, 2.5, z + 17);
+                    // Stepped luxury hotel tower with gold accents & balconies
+                    add('box', 22, 38, 16, 0xf2ede0, x, 27, z - 2);
+                    add('box', 16, 14, 12, 0xf6f2e8, x, 53, z - 2);
+                    for (let y = 11; y < 44; y += 4.2) {
+                        add('box', 22.3, 1.5, 16.3, 0x375866, x, y, z - 2, { solid: false });
+                        add('box', 22.6, .35, 16.6, 0xd4af5a, x, y + 1.1, z - 2, { solid: false });
+                    }
+                    // Rooftop infinity pool & gold crown + H emblem
+                    add('box', 12, .5, 8, 0x4fc3d9, x, 60.3, z - 2, { solid: false });
+                    add('box', 17, 1.4, 13, 0xd4af5a, x, 60.2, z - 2);
+                    add('box', 1.1, 4.5, .8, 0xf2c12e, x - 2.2, 63.2, z + 3.5);
+                    add('box', 1.1, 4.5, .8, 0xf2c12e, x + 2.2, 63.2, z + 3.5);
+                    add('box', 4.4, 1.1, .8, 0xf2c12e, x, 63.2, z + 3.5);
+                    // Hotel taxis waiting out front
+                    parkedCar(x - 4, 0, z + 15.8, Math.PI / 2, 'taxi');
+                    parkedCar(x + 4, 0, z + 15.8, Math.PI / 2, 'taxi');
                     continue;
                 }
                 const center = col === 2 || col === 3, w = range(18, 24), d = range(18, 24), h = center ? [34, 48, 72, 58, 40][row] : range(14, 46);
@@ -45734,7 +45849,7 @@ function createFreeWorld(scene, world, fieldTrees) {
                 add('box', w, h, d, color, x, h / 2, z);
                 for (let y = 3; y < h - 2; y += 4)
                     add('box', w + .15, 1.5, d + .15, 0x3f5560, x, y, z, { solid: false });
-                if (center && h > 45) { // stepped crown with an antenna
+                if (center && h > 45) {
                     add('box', w * .6, 9, d * .6, color, x, h + 4.5, z);
                     add('cylinder', .25, 14, .25, 0xc8513d, x, h + 16, z);
                 }
@@ -45745,14 +45860,13 @@ function createFreeWorld(scene, world, fieldTrees) {
                     add('cylinder', 1.6, 3, 1.6, 0x9b8467, x + 5, h + 1.5, z - 4);
                 }
                 for (let i = 0; i < 2; i++) {
-                    const cx = x + range(-11, 11), cz = z + 17.6;
-                    add('box', 4.2, 1, 1.9, pick([0xc8513d, 0xe8edc8, 0x3f6b8a, 0xe5b04b, 0x39443e]), cx, .75, cz);
-                    add('box', 2.2, .7, 1.7, 0x2c3a40, cx - .2, 1.55, cz);
+                    const cx = x + range(-10, 10), cz = z + 17.6;
+                    parkedCar(cx, 0, cz, Math.PI / 2, random() < .28 ? 'taxi' : 'car');
                 }
                 add('cylinder', .12, 7, .12, 0x39443e, x + 15.5, 3.5, z + 15.5);
                 add('box', 2.4, .18, .4, 0xe8edc8, x + 16.5, 7, z + 15.5);
             }
-        // Sky bridges over the central avenue form a line to fly under and over.
+        // Sky bridges over the central avenue.
         for (const [z, y] of [[-170, 20], [-210, 30], [-250, 26], [-290, 38], [-330, 16]]) {
             add('box', 24, 3.4, 5, 0xdde2d2, 0, y, z);
             add('box', 24.1, 1.3, 5.1, 0x3f5560, 0, y + .3, z, { solid: false });
@@ -45763,12 +45877,300 @@ function createFreeWorld(scene, world, fieldTrees) {
         add('box', 4, 4, 3, 0x59635b, -133, 60, -352);
         add('cylinder', .08, 24, .08, 0x39443e, -94, 49, -352);
         add('box', 5, 3, 3, 0xb8bfae, -94, 36, -352);
+        // Moving downtown traffic: cars, yellow taxis, city buses.
+        for (let i = 0; i < 3; i++) {
+            spawnTraffic(i === 0 ? 'bus' : i === 1 ? 'taxi' : 'car', -1.8, -146, -1.8, -354, 0, 10 + i * 2.5, i / 3);
+            spawnTraffic(i === 1 ? 'bus' : 'taxi', 1.8, -354, 1.8, -146, 0, 9.5 + i * 2.2, (i + .4) / 3);
+        }
+        spawnTraffic('bus', -118, -151, 118, -151, 0, 9, .1, 0x2d68a8);
+        spawnTraffic('taxi', 118, -149, -118, -149, 0, 13, .6);
+        spawnTraffic('car', -118, -231, 118, -231, 0, 11, .25);
+        spawnTraffic('bus', 118, -229, -118, -229, 0, 8.5, .75, 0x3c8a56);
+    }
+    // 매장 (Shopping street with colorful storefronts, awnings, signs, parking lot)
+    function shoppingDistrict() {
+        flat(98, 54, 0x858d84, -72, -110, 2);
+        flat(94, 14, 0x5e6660, -72, -92, 3);
+        const shops = [
+            { dx: -36, wall: 0xf0e4d0, awning: 0xd9534f, sign: 0xf2c12e, h: 7.5 },
+            { dx: -18, wall: 0xe3ecf0, awning: 0x2d7fb8, sign: 0x7dd3c8, h: 9.5 },
+            { dx: 0, wall: 0xf2e9dc, awning: 0x3f915e, sign: 0xe5b04b, h: 8 },
+            { dx: 18, wall: 0xf5e1e4, awning: 0xe07a5f, sign: 0xf7d08a, h: 10.5 },
+            { dx: 36, wall: 0xe8eadc, awning: 0x8c5bb8, sign: 0xe8edc8, h: 7.5 },
+        ];
+        for (const s of shops) {
+            const x = -72 + s.dx, z = -118;
+            add('box', 15, s.h, 16, s.wall, x, s.h / 2, z);
+            add('box', 13.2, 2.6, .4, 0x2c424d, x, 2.1, z + 8.1, { solid: false });
+            // Striped awning
+            add('box', 15.4, .6, 3.2, s.awning, x, 3.9, z + 9.4, { rx: .22 });
+            add('box', 10, 2.2, .7, s.sign, x, s.h + 1.3, z + 6.5);
+            // Rooftop HVAC unit
+            add('box', 3, 1.4, 2.5, 0x8a928c, x - 3, s.h + .7, z - 3);
+        }
+        // Parking lot vehicles (cars, taxis, delivery bus)
+        for (let i = 0; i < 6; i++)
+            parkedCar(-108 + i * 14, 0, -92, 0, i === 2 ? 'taxi' : 'car');
+        parkedCar(-30, 0, -92, Math.PI / 2, 'bus', 0x3c8a56);
+        for (const x of [-114, -30])
+            roundTree(x, -132, 6.5);
+    }
+    // 군사 시설 (Military base: bunkers, watchtowers, radar dome, helipad, trucks, guard tank)
+    function militaryBase() {
+        flat(84, 112, 0x747c69, 102, -82, 2);
+        // Perimeter walls & 4 corner watchtowers
+        add('box', 84, 3, .8, 0x555e4c, 102, 1.5, -138);
+        add('box', .8, 3, 112, 0x555e4c, 144, 1.5, -82);
+        add('box', .8, 3, 112, 0x555e4c, 60, 1.5, -82);
+        add('box', 30, 3, .8, 0x555e4c, 75, 1.5, -26);
+        add('box', 30, 3, .8, 0x555e4c, 129, 1.5, -26);
+        for (const [tx, tz] of [[63, -135], [141, -135], [63, -29], [141, -29]]) {
+            for (const dx of [-1.4, 1.4])
+                for (const dz of [-1.4, 1.4])
+                    add('box', .35, 10, .35, 0x495240, tx + dx, 5, tz + dz);
+            add('box', 4.4, 3, 4.4, 0x5e6953, tx, 11.2, tz);
+            add('box', 5.2, .5, 5.2, 0x3d4537, tx, 13, tz);
+        }
+        // Two open reinforced aircraft hangars / bunkers (fly-through!)
+        for (const z of [-118, -88]) {
+            for (const side of [-1, 1])
+                add('box', 1.4, 8, 22, 0x646e5a, 122 + side * 10, 4, z);
+            add('box', 22, 1.6, 23, 0x525c48, 122, 8.8, z);
+            add('box', 20, 1.2, 21, 0x495240, 122, 10.2, z);
+        }
+        // Command barracks & spinning radar dome
+        add('box', 22, 7, 14, 0x6d7661, 80, 3.5, -118);
+        add('box', 22.2, 1.4, 14.2, 0x2f3b36, 80, 4.6, -118, { solid: false });
+        add('cylinder', 4.5, 6, 4.5, 0x8c9484, 80, 10, -118);
+        add('ball', 5.2, 5.2, 5.2, 0xe8ece0, 80, 15, -118);
+        // Military helipad & olive helicopter silhouette
+        helipad(82, 0, -72, 9);
+        add('box', 2.4, 2.2, 7.2, 0x4a5740, 82, 1.6, -72);
+        add('box', .8, .9, 6.5, 0x4a5740, 82, 2.0, -78.2);
+        add('box', 12, .14, .45, 0x2b3326, 82, 3.1, -72);
+        add('box', .45, .14, 12, 0x2b3326, 82, 3.1, -72);
+        // Guard tank & military trucks
+        const drawStaticTank = (x, z, ry) => {
+            add('box', 4.0, 1.6, 6.4, 0x4a583f, x, .9, z, { ry });
+            add('box', 2.8, 1.1, 3.2, 0x3e4b34, x, 2.1, z, { ry });
+            add('cylinder', .22, 4.8, .22, 0x2d3626, x + Math.sin(ry) * 3.2, 2.2, z + Math.cos(ry) * 3.2, { rx: Math.PI / 2, ry });
+        };
+        drawStaticTank(76, -42, 0);
+        drawStaticTank(126, -42, Math.PI / 5);
+        for (const z of [-62, -50])
+            parkedCar(124, 0, z, 0, 'bus', 0x4d5b42);
+        flagpole(98, 0, -34, 0xc8513d, 14);
+    }
+    // 문화재 (Cultural heritage: traditional palace gate, 5-story stone pagoda, hanok pavilion)
+    function culturalHeritage() {
+        flat(98, 58, 0xc9be9f, -84, -46, 2);
+        // Stone enclosure walls
+        add('box', 98, 2.6, 1.2, 0xa89f88, -84, 1.3, -75);
+        add('box', 98, 2.6, 1.2, 0xa89f88, -84, 1.3, -17);
+        add('box', 1.2, 2.6, 58, 0xa89f88, -133, 1.3, -46);
+        add('box', 1.2, 2.6, 58, 0xa89f88, -35, 1.3, -46);
+        // Traditional arched fortress gate (남대문/광화문 스타일, fly-through arch!)
+        const gx = -84, gz = -26;
+        for (const dx of [-8.5, 8.5])
+            add('box', 8, 8, 7, 0xb5ae9b, gx + dx, 4, gz);
+        add('box', 25, 2.2, 7.4, 0xb5ae9b, gx, 9, gz);
+        // Double-tiered wooden pavilion with red pillars & dark tiled roofs
+        for (const dx of [-9, -4.5, 0, 4.5, 9])
+            for (const dz of [-2.4, 2.4])
+                add('cylinder', .35, 4.2, .35, 0xa83a2d, gx + dx, 12.2, gz + dz);
+        add('box', 21, 1.2, 6.4, 0x3d6b56, gx, 14.5, gz);
+        add('roof', 26, 4.2, 11, 0x373e44, gx, 16.8, gz);
+        add('box', 15, 3, 4.6, 0xa83a2d, gx, 19.4, gz);
+        add('roof', 20, 3.8, 8.8, 0x373e44, gx, 22.5, gz);
+        // 5-story stone pagoda (오층석탑)
+        const px = -60, pz = -56;
+        add('box', 7, 1.4, 7, 0xaba596, px, .7, pz);
+        for (let i = 0; i < 5; i++) {
+            const s = 4.8 - i * .65, y = 2.2 + i * 2.8;
+            add('box', s * .7, 1.8, s * .7, 0xc5bfb0, px, y, pz);
+            add('roof', s * 1.25, 1.1, s * 1.25, 0x999386, px, y + 1.3, pz);
+        }
+        add('cylinder', .2, 2.6, .2, 0xd4af5a, px, 17.2, pz);
+        // Hanok main hall & courtyard pavilion
+        const hx = -106, hz = -54;
+        add('box', 22, 1.6, 14, 0xb5ae9b, hx, .8, hz);
+        add('box', 19, 5.5, 11, 0xeae1cc, hx, 4.3, hz);
+        for (const dx of [-8.5, -4.2, 0, 4.2, 8.5])
+            add('cylinder', .3, 5.5, .3, 0xa83a2d, hx + dx, 4.3, hz + 5.7);
+        add('roof', 24, 5.2, 15, 0x373e44, hx, 9.6, hz);
+        // Pine & cherry blossom trees framing the heritage site
+        for (const [tx, tz] of [[-124, -66], [-46, -66], [-124, -34], [-46, -34]])
+            pine(tx, tz, 10);
+        for (const [tx, tz] of [[-120, -22], [-50, -22]])
+            blossomTree(tx, tz, 7.5);
+    }
+    // 외교 시설 (Diplomatic district: marble embassies, flag row, ceremonial plaza)
+    function diplomaticDistrict() {
+        flat(96, 54, 0xc2c6bc, -82, 46, 2);
+        flat(44, 24, 0xd9ddd2, -82, 56, 3);
+        // Main white marble embassy & 2 flanking consulate buildings
+        const cx = -82, cz = 36;
+        add('box', 36, 12, 18, 0xf2f3ec, cx, 6, cz);
+        add('box', 38, 1.2, 19.4, 0xd8ddd0, cx, 12.5, cz);
+        for (let i = -3; i <= 3; i++)
+            add('cylinder', .45, 11.5, .45, 0xf7f8f2, cx + i * 4.5, 6, cz + 9.5);
+        add('box', 16, 4, 10, 0xe6eae0, cx, 15, cz);
+        for (const side of [-1, 1]) {
+            const ex = cx + side * 32, ez = 48;
+            add('box', 20, 9.5, 16, 0xe8ece4, ex, 4.75, ez);
+            add('box', 20.2, 1.8, 16.2, 0x375463, ex, 5.8, ez, { solid: false });
+            add('box', 21, 1, 17, 0xc8cfc2, ex, 10, ez);
+        }
+        // Row of international flags
+        const flagColors = [0xc8513d, 0x2d68a8, 0xe5b04b, 0x3c8a56, 0x7d4ea8, 0xe86c3a, 0x3ca3b8];
+        flagColors.forEach((fc, i) => flagpole(-106 + i * 8, 0, 66, fc, 10));
+        // Fountain & diplomatic cars
+        add('cylinder', 4.5, 1, 4.5, 0xcfd4c8, cx, .5, 58);
+        add('cylinder', 3.6, .3, 3.6, 0x5cc0d4, cx, 1.05, 58, { solid: false });
+        parkedCar(-94, 0, 62, Math.PI / 2, 'car', 0x1f2528);
+        parkedCar(-70, 0, 62, Math.PI / 2, 'car', 0x1f2528);
+    }
+    // 학교 (Greenfield School: main building with clock tower, soccer track field, school buses)
+    function schoolCampus() {
+        flat(104, 60, 0xc6c3b4, -82, 108, 2);
+        // Main brick-and-cream school building + wings + clock tower
+        const sx = -82, sz = 88;
+        add('box', 44, 10, 12, 0xd9946c, sx, 5, sz);
+        add('box', 44.2, 1.6, 12.2, 0x344c59, sx, 3.5, sz, { solid: false });
+        add('box', 44.2, 1.6, 12.2, 0x344c59, sx, 7.2, sz, { solid: false });
+        add('box', 46, 1.2, 13.2, 0x8f4e3c, sx, 10.6, sz);
+        for (const side of [-1, 1])
+            add('box', 12, 8.5, 16, 0xe6d7c3, sx + side * 22, 4.25, sz + 10);
+        // Clock tower
+        add('box', 7, 17, 7, 0xeae2d0, sx, 8.5, sz + 2);
+        add('roof', 8.2, 4.5, 8.2, 0x6e3c2f, sx, 19.2, sz + 2);
+        add('cylinder', 1.5, .2, 1.5, 0xfffdf2, sx, 14.5, sz + 5.6, { rx: Math.PI / 2, solid: false });
+        // Soccer field & running track
+        flat(54, 28, 0xb86d54, -82, 120, 3);
+        flat(44, 22, 0x5f9c54, -82, 120, 4);
+        flat(.4, 22, 0xf2f4ec, -82, 120, 5);
+        for (const side of [-1, 1]) {
+            const gx = -82 + side * 21;
+            for (const dz of [-3, 3])
+                add('cylinder', .1, 2.6, .1, 0xf4f6ee, gx, 1.3, 120 + dz);
+            add('box', .2, .2, 6.2, 0xf4f6ee, gx, 2.6, 120);
+        }
+        // Yellow school buses
+        parkedCar(-124, 0, 98, 0, 'bus', 0xf2bd2e);
+        parkedCar(-124, 0, 114, 0, 'bus', 0xf2bd2e);
+        for (const x of [-128, -36])
+            roundTree(x, 86, 7);
+    }
+    // 대통령궁 (Presidential Palace: monumental main hall, blue roof/dome, symmetrical wings, grand gardens)
+    function presidentialPalace() {
+        flat(104, 96, 0xc5c9bc, 82, 80, 2);
+        flat(84, 74, 0x7d9960, 82, 80, 3);
+        flat(24, 52, 0xd8dcd0, 82, 94, 4);
+        // Formal perimeter wall with monumental front gate
+        add('box', 104, 3.2, 1.2, 0xd8ddd0, 82, 1.6, 32);
+        add('box', 1.2, 3.2, 96, 0xd8ddd0, 30, 1.6, 80);
+        add('box', 1.2, 3.2, 96, 0xd8ddd0, 134, 1.6, 80);
+        add('box', 36, 3.2, 1.2, 0xd8ddd0, 48, 1.6, 128);
+        add('box', 36, 3.2, 1.2, 0xd8ddd0, 116, 1.6, 128);
+        for (const side of [-1, 1])
+            add('box', 2.4, 6.5, 2.4, 0xe8ece0, 82 + side * 14, 3.25, 128);
+        // Grand Palace main building on stone terrace
+        const px = 82, pz = 60;
+        add('box', 52, 3, 28, 0xdce0d5, px, 1.5, pz);
+        add('box', 44, 14, 22, 0xf5f6f0, px, 10, pz);
+        for (let i = -4; i <= 4; i++)
+            add('cylinder', .55, 13.5, .55, 0xffffff, px + i * 4.5, 10, pz + 11.6);
+        // Majestic blue-tiled presidential roof & central dome
+        add('roof', 50, 8.5, 28, 0x275785, px, 21.2, pz);
+        add('cylinder', 7.5, 5, 7.5, 0xf2f4ec, px, 26, pz);
+        add('ball', 7.2, 6.2, 7.2, 0x2b6294, px, 29.5, pz);
+        add('cylinder', .2, 7, .2, 0xe8c45a, px, 37.5, pz);
+        // East & West symmetrical wings
+        for (const side of [-1, 1]) {
+            const wx = px + side * 32, wz = 78;
+            add('box', 16, 10, 24, 0xf0f2ea, wx, 5, wz);
+            add('roof', 19, 4.5, 27, 0x275785, wx, 12.2, wz);
+        }
+        // Ceremonial fountain, helipad, flags & formal gardens
+        add('cylinder', 7, 1.2, 7, 0xd8dcd0, px, .6, 96);
+        add('cylinder', 5.8, .35, 5.8, 0x5cc4d8, px, 1.25, 96, { solid: false });
+        add('cylinder', 1.1, 3.2, 1.1, 0xeef0e4, px, 2.2, 96);
+        helipad(116, 0, 108, 7);
+        for (const dx of [-10, 0, 10])
+            flagpole(px + dx, 0, 116, dx === 0 ? 0x275785 : 0xd4af5a, 13);
+        for (const dx of [-36, -22, 22, 36])
+            for (const dz of [40, 114])
+                pine(px + dx, dz, 8.5);
+    }
+    // 국제 비행장 (International Airport: 215m runway, terminal, ATC tower, hangar, 3 airliners)
+    function airport() {
+        flat(104, 238, 0x7e857f, 108, 265, 2);
+        // Runway (asphalt strip, threshold bars, dashed centerline)
+        const rx = 84;
+        flat(26, 216, 0x3d4346, rx, 265, 3);
+        for (const z of [162, 368])
+            for (let i = -4; i <= 4; i++)
+                flat(1.2, 8, 0xf2f4ec, rx + i * 2.6, z, 4);
+        for (let z = 178; z <= 352; z += 16)
+            flat(.8, 8, 0xf2f4ec, rx, z, 4);
+        for (let z = 160; z <= 370; z += 20)
+            for (const side of [-13.5, 13.5])
+                add('box', .4, .6, .4, 0xf2d04b, rx + side, .3, z, { solid: false });
+        // Parallel taxiway
+        flat(10, 196, 0x4f5659, 112, 265, 3);
+        for (const z of [176, 265, 354])
+            flat(24, 8, 0x4f5659, 98, 265 === z ? 265 : z, 3);
+        // International Passenger Terminal
+        const tx = 142, tz = 265;
+        add('box', 20, 12, 86, 0xe8ece6, tx, 6, tz);
+        add('box', 20.4, 5.5, 82, 0x385c70, tx, 6.5, tz, { solid: false });
+        add('box', 24, 1.6, 90, 0xbcc4bc, tx, 12.8, tz);
+        // Jetways reaching toward parked planes
+        for (const z of [235, 265, 295])
+            add('box', 11, 2.6, 2.8, 0xd6dcd4, 127, 4.4, z);
+        // ATC Control Tower with spinning radar
+        const ax = 138, az = 202;
+        add('cylinder', 3.4, 24, 3.4, 0xe0e4da, ax, 12, az);
+        add('cylinder', 6.2, 5, 6.2, 0x2f4d5c, ax, 26.5, az);
+        add('cylinder', 6.8, 1.2, 6.8, 0xeef0e4, ax, 29.5, az);
+        const radar = new Group();
+        radar.position.set(ax, 31.5, az);
+        group.add(radar);
+        const rMesh = new Mesh(new BoxGeometry(5.5, 1.2, .4), new MeshStandardMaterial({ color: 0xf2b84b }));
+        radar.add(rMesh);
+        radarSpinners.push(radar);
+        // Open aircraft hangar (fly-through!)
+        for (const side of [-1, 1])
+            add('box', 1.4, 13, 34, 0x8e9994, 136 + side * 14, 6.5, 342);
+        add('box', 30, 1.6, 36, 0x596a73, 136, 13.8, 342);
+        // 3 Commercial Airliners (parked at gates + one on runway ready for takeoff)
+        const plane = (x, z, ry, accent) => {
+            const cos = Math.cos(ry), sin = Math.sin(ry);
+            const at = (dx, dz) => [x + dx * cos + dz * sin, z - dx * sin + dz * cos];
+            add('cylinder', 1.7, 24, 1.7, 0xf5f7f2, x, 3.2, z, { rx: Math.PI / 2, ry });
+            const [wx, wz] = at(0, 0);
+            add('box', 26, .55, 4.2, 0xe0e5df, wx, 2.6, wz, { ry });
+            for (const side of [-1, 1]) {
+                const [ex, ez] = at(side * 6.2, 1.2);
+                add('cylinder', .75, 3.2, .75, accent, ex, 1.9, ez, { rx: Math.PI / 2, ry });
+            }
+            const [fx, fz] = at(0, -10.5);
+            add('box', .5, 6.4, 3.8, accent, fx, 6.2, fz, { ry });
+            add('box', 9.5, .4, 2.2, 0xe0e5df, fx, 3.6, fz, { ry });
+        };
+        plane(118, 235, Math.PI / 2, 0x2d68a8);
+        plane(118, 295, Math.PI / 2, 0xc8513d);
+        plane(rx, 332, 0, 0x3c8a56);
+        // Airport shuttle bus & taxis
+        parkedCar(155, 0, 252, 0, 'bus', 0x2d68a8);
+        parkedCar(155, 0, 268, 0, 'taxi');
+        parkedCar(155, 0, 278, 0, 'taxi');
     }
     function harbour() {
         const sea = flat(230, 240, 0x5f97a3, 265, 0, 2);
         sea.material.roughness = .35;
         flat(6, 240, 0xd9cba0, 149, 0, 3);
-        // Suspension bridge.
+        // Suspension bridge with live moving traffic across the deck!
         const towers = [212, 318], deck = 15, peak = 50;
         add('box', 250, 1.2, 11, 0x7d8680, 265, deck, 0);
         for (const side of [-5.2, 5.2]) {
@@ -45788,6 +46190,10 @@ function createFreeWorld(scene, world, fieldTrees) {
                 add('box', 2.2, 1.8, 12, 0xd9674b, x, y, 0);
         for (const x of [146, 384])
             add('box', 8, deck, 12, 0x9ba68c, x, deck / 2, 0);
+        spawnTraffic('bus', 148, -2.4, 380, -2.4, deck + .6, 11, .15, 0x2d68a8);
+        spawnTraffic('taxi', 148, -2.4, 380, -2.4, deck + .6, 15, .65);
+        spawnTraffic('car', 380, 2.4, 148, 2.4, deck + .6, 13, .3);
+        spawnTraffic('taxi', 380, 2.4, 148, 2.4, deck + .6, 14, .8);
         // Lighthouse island.
         add('rock', 22, 7, 18, 0x8b8f7d, 335, 0, -80);
         add('rock', 10, 5, 9, 0x9a9c88, 350, 1, -68);
@@ -45809,7 +46215,6 @@ function createFreeWorld(scene, world, fieldTrees) {
                 for (let i = 0; i < n; i++)
                     add('box', 7.4, 2.8, 3, pick(containers), x, 8.8 + i * 2.85, z);
             }
-        // Piers, sail boats and buoys.
         for (const z of [-100, -62, -28, 30])
             add('box', 46, 1, 4, 0x9b8467, 172, 1.2, z);
         for (const [x, z] of [[182, -82], [206, -46], [250, -100], [285, -40], [232, -20], [300, 30], [210, 100], [340, 30], [186, 46], [360, 100]]) {
@@ -45821,8 +46226,7 @@ function createFreeWorld(scene, world, fieldTrees) {
         for (let i = 0; i < 8; i++)
             add('ball', .8, .8, .8, 0xe5803b, 170 + i * 27, .5, -14 + (i % 2) * 28);
     }
-    const containers = [0xc8513d, 0x3f6b8a, 0xe5b04b, 0x5f8f6b, 0x8a8f96, 0xa5603c];
-    // A winding slot between rock walls, crossed by stone arches.
+    // 바위 협곡 + 협곡 광산 (Canyon & Mine!)
     const canyonZ = (x) => Math.sin((x + 140) * .035) * 30;
     function canyon() {
         const stone = [0xa8866a, 0xb5957a, 0x967860, 0xbfa088];
@@ -45844,9 +46248,36 @@ function createFreeWorld(scene, world, fieldTrees) {
             const x = -165 - i * 25;
             add('rock', range(1.5, 3), range(2, 4), range(1.5, 3), pick(stone), x, .8, canyonZ(x) + range(-6, 6));
         }
-        for (let i = 0; i < 150; i++) {
-            const x = range(-392, -135), z = range(-125, 125);
-            if (Math.abs(z - canyonZ(x)) > 54)
+        // 광산 (Canyon Mine at (-265, -88): timber mine portal, rails, ore carts, gold crystals, crusher tower)
+        const mx = -265, mz = -88;
+        flat(72, 48, 0x7d6b57, mx, mz, 2);
+        // Rocky mine hillside backdrop & timber-framed tunnel opening
+        add('rock', 22, 18, 16, 0x7a6553, mx, 9, mz - 14);
+        add('box', 9, 7.5, 2, 0x1d1c1b, mx, 3.75, mz - 5.5, { solid: false });
+        for (const dx of [-4.8, 4.8])
+            add('box', 1.1, 8, 3.6, 0x6e4b2c, mx + dx, 4, mz - 4.5);
+        add('box', 11.2, 1.2, 3.8, 0x6e4b2c, mx, 8.2, mz - 4.5);
+        // Steel mine rails & wooden sleepers extending out of tunnel
+        for (const dx of [-1.2, 1.2])
+            add('box', .2, .18, 42, 0x495054, mx + dx, .12, mz + 14, { solid: false });
+        for (let z = mz - 4; z <= mz + 34; z += 2.4)
+            add('box', 3.4, .12, .4, 0x6e4b2c, mx, .06, z, { solid: false });
+        // Ore carts loaded with gold/emerald/crystal ore!
+        for (const [oz, oreColor] of [[mz + 4, 0xf2c12e], [mz + 12, 0x49c9a8], [mz + 20, 0xf2c12e]]) {
+            add('box', 2.8, 1.6, 4.2, 0x4c5257, mx, 1.1, oz);
+            add('rock', 1.1, 1, 1.3, oreColor, mx, 2.1, oz);
+        }
+        // Ore crusher & wooden conveyor tower
+        add('box', 12, 14, 10, 0x8a6d50, mx + 22, 7, mz - 4);
+        add('roof', 14, 4.5, 12, 0x594a3d, mx + 22, 16.2, mz - 4);
+        beam(new Vector3(mx + 6, 3, mz + 8), new Vector3(mx + 20, 12, mz - 2), 1.4, 0x6e5c4b);
+        // Ore mounds & crystal clusters
+        for (const [ox, oz, c] of [[mx - 18, mz + 6, 0x595755], [mx - 24, mz + 14, 0xf2c12e], [mx + 26, mz + 14, 0x49c9a8]])
+            add('rock', 4.5, 3.8, 4.5, c, ox, 1.8, oz);
+        // Dense pines framing the canyon outside the mine footprint
+        for (let i = 0; i < 220; i++) {
+            const x = range(-392, -138), z = range(-125, 125);
+            if (Math.abs(z - canyonZ(x)) > 54 && !(Math.abs(x - mx) < 40 && Math.abs(z - mz) < 30))
                 pine(x, z, range(7, 16));
         }
     }
@@ -45874,14 +46305,13 @@ function createFreeWorld(scene, world, fieldTrees) {
     }
     function farm() {
         const crops = [0xc9b765, 0xa5b35d, 0xb7a154, 0x8ea557, 0xd2c47d];
-        for (let i = 0; i < 5; i++)
+        for (let i = 0; i < 3; i++)
             for (let j = 0; j < 4; j++)
-                flat(46, 46, crops[(i * 2 + j) % 5], -104 + i * 52, 166 + j * 54, 2);
-        for (const [x, z] of [[-95, 190], [-30, 215], [40, 190], [105, 215], [-95, 300], [-30, 330], [40, 300], [105, 330]])
+                flat(46, 46, crops[(i * 2 + j) % 5], -102 + i * 52, 172 + j * 54, 2);
+        for (const [x, z] of [[-98, 195], [-36, 220], [18, 195], [-98, 305], [-36, 332], [18, 305]])
             turbine(x, z, range(40, 54), Math.PI + range(-0.25, .25));
-        for (const [x, z, ry] of [[-62, 160, .2], [74, 262, -0.3], [0, 270, 1.4]]) {
+        for (const [x, z, ry] of [[-62, 168, .2], [-10, 275, 1.4]]) {
             const at = (dx, dz) => [x + dx * Math.cos(ry) + dz * Math.sin(ry), z - dx * Math.sin(ry) + dz * Math.cos(ry)];
-            // Barns are open at both ends: walls, loft and roof leave a tunnel to fly through.
             for (const side of [-1, 1]) {
                 const [wx, wz] = at(side * 6.5, 0);
                 add('box', .6, 8, 20, 0xb0503c, wx, 4, wz, { ry });
@@ -45892,13 +46322,12 @@ function createFreeWorld(scene, world, fieldTrees) {
             add('cylinder', 3.1, 15, 3.1, 0xc9cec0, sx, 7.5, sz);
             add('ball', 3, 3, 3, 0x9aa7a0, sx, 15, sz);
         }
-        for (let i = 0; i < 45; i++)
-            add('cylinder', 1.3, 2, 1.3, 0xdcc071, range(-125, 125), 1.3, range(150, 350), { rz: Math.PI / 2, ry: range(0, 3) });
-        // Water tower.
+        for (let i = 0; i < 36; i++)
+            add('cylinder', 1.3, 2, 1.3, 0xdcc071, range(-122, 34), 1.3, range(155, 355), { rz: Math.PI / 2, ry: range(0, 3) });
         for (const [dx, dz] of [[-4, -4], [4, -4], [-4, 4], [4, 4]])
-            add('cylinder', .35, 18, .35, 0x59635b, -112 + dx, 9, 250 + dz);
-        add('cylinder', 6.5, 8, 6.5, 0x9fb4b8, -112, 22, 250);
-        add('cone', 7, 3.5, 7, 0x6d7f83, -112, 27.7, 250);
+            add('cylinder', .35, 18, .35, 0x59635b, -114 + dx, 9, 255 + dz);
+        add('cylinder', 6.5, 8, 6.5, 0x9fb4b8, -114, 22, 255);
+        add('cone', 7, 3.5, 7, 0x6d7f83, -114, 27.7, 255);
     }
     function industry() {
         flat(230, 200, 0x8b9084, 270, -265, 2);
@@ -45909,7 +46338,6 @@ function createFreeWorld(scene, world, fieldTrees) {
                     for (const dx of [-6.4, 6.4])
                         add('box', 12.2, 2.8, 4, pick(containers), x + dx, 1.4 + i * 2.85, z);
             }
-        // Gantry cranes tall enough to fly through.
         for (const x of [205, 250]) {
             for (const dx of [-9, 9])
                 for (const dz of [-28, 28])
@@ -45920,7 +46348,6 @@ function createFreeWorld(scene, world, fieldTrees) {
                 add('box', 20, 2, 2, 0x3f6b8a, x, 29, -215 + dz);
             add('box', 16, 3, 5, 0xe5b04b, x, 31, -215 + range(-15, 15));
         }
-        // Warehouses open at both ends.
         for (const [x, z] of [[205, -300], [262, -300]]) {
             for (const side of [-1, 1])
                 add('box', .8, 12, 54, 0xa9b3a6, x + side * 16, 6, z);
@@ -45930,7 +46357,6 @@ function createFreeWorld(scene, world, fieldTrees) {
             for (const dz of [-14, 8])
                 add('box', 5, 4, 5, pick(containers), x + range(-9, 9), 2, z + dz);
         }
-        // Chimneys, cooling towers, tanks and pipe racks.
         for (const [x, h] of [[318, 62], [334, 74], [350, 56]]) {
             add('cylinder', 2.6, h, 2.6, 0xc3b8a4, x, h / 2, -345);
             for (let i = 1; i < 4; i++)
@@ -45953,12 +46379,17 @@ function createFreeWorld(scene, world, fieldTrees) {
         for (const dx of [-1, 1])
             add('cylinder', .6, 150, .6, 0xe5b04b, 298 + dx, 9.5, -268, { rx: Math.PI / 2 });
     }
+    // 구릉과 산악 지대 (Solid snow-capped mountains + hills + radio mast + dense alpine forest)
     function hills() {
         const mounds = [[-300, -300, 75, 34], [-215, -320, 50, 20], [-340, -215, 48, 26], [-220, -205, 55, 18], [-280, -165, 38, 13]];
         const heightAt = (x, z) => Math.max(0, ...mounds.map(([mx, mz, r, h]) => { const q = 1 - ((x - mx) ** 2 + (z - mz) ** 2) / (r * r); return q > 0 ? h * Math.sqrt(q) : 0; }));
         for (const [x, z, r, h] of mounds)
             add('ball', r, h, r, pick([0x7b9160, 0x869c68, 0x728858]), x, 0, z);
-        // Lattice radio mast on the highest hill.
+        // Solid flyable alpine mountains (산) with snow caps!
+        for (const [mx, mz, r, h] of [[-358, -355, 44, 86], [-160, -362, 38, 70], [-365, -145, 36, 64]]) {
+            add('cone', r, h, r, 0x6d7d6e, mx, h / 2 - 2, mz, { ry: range(0, 3) });
+            add('cone', r * .36, h * .36, r * .36, 0xf0f4f5, mx, h * .81, mz, { ry: range(0, 3), solid: false });
+        }
         const base = 33, top = 100;
         for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]])
             beam(new Vector3(-300 + dx * 8, base - 4, -300 + dz * 8), new Vector3(-300 + dx * 1.2, top, -300 + dz * 1.2), .7, 0xd9674b);
@@ -45972,7 +46403,6 @@ function createFreeWorld(scene, world, fieldTrees) {
         add('cylinder', .3, 22, .3, 0xeef0e4, -300, top + 10, -300);
         for (const [y, ry] of [[84, .4], [92, 2.4]])
             add('cylinder', 2.4, .8, 2.4, 0xeef0e4, -300 + Math.sin(ry) * 3.4, y, -300 + Math.cos(ry) * 3.4, { ry, rx: Math.PI / 2 });
-        // Observatory and a row of dishes.
         const oy = heightAt(-340, -215);
         add('cylinder', 9.3, 8, 9.3, 0xe5e8dc, -340, oy + 2, -215);
         add('ball', 9, 9, 9, 0xc3ccd0, -340, oy + 6, -215);
@@ -45982,35 +46412,31 @@ function createFreeWorld(scene, world, fieldTrees) {
             add('cylinder', 6.5, 1, 6.5, 0xeef0e4, x, y + 10, z + 1, { rx: .8 });
             add('cylinder', .15, 5, .15, 0x7d8680, x, y + 12, z + 3, { rx: .8, solid: false });
         }
-        for (let i = 0; i < 130; i++) {
-            const x = range(-390, -160), z = range(-390, -140);
-            if (Math.hypot(x + 300, z + 300) < 16 || Math.hypot(x + 340, z + 215) < 14 || (Math.abs(z + 255) < 12 && x > -262 && x < -186))
+        // Dense alpine pine forest (나무 많이!)
+        for (let i = 0; i < 240; i++) {
+            const x = range(-388, -148), z = range(-388, -140);
+            if (Math.hypot(x + 300, z + 300) < 16 || Math.hypot(x + 340, z + 215) < 14 || Math.hypot(x + 358, z + 355) < 40 || Math.hypot(x + 160, z + 362) < 34 || (Math.abs(z + 255) < 12 && x > -262 && x < -186))
                 continue;
-            pine(x, z, range(6, 14), heightAt(x, z) - .6);
+            pine(x, z, range(6, 15), heightAt(x, z) - .6);
         }
     }
     function park() {
         flat(210, 210, 0x8ca26d, 268, 268, 2);
-        // Loop of hoops around the park, facing along the circle.
         for (let i = 0; i < 14; i++) {
             const a = i / 14 * Math.PI * 2;
             hoop(268 + Math.cos(a) * 82, 8 + Math.sin(a * 2) * 4, 268 + Math.sin(a) * 82, 4.2, -a, i % 2 ? 0xf2b84b : 0x7fb4e0);
         }
-        // Hoop tunnel.
         for (let i = 0; i < 9; i++)
             hoop(228 + i * 4, 9, 268, 3.6, Math.PI / 2, i % 2 ? 0xe58f6b : 0xeef0e4);
-        // Stacked flat hoops for vertical dives.
         for (let i = 0; i < 5; i++)
             hoop(300, 8 + i * 9, 268, 4.6, 0, [0xe58f6b, 0xf2b84b, 0x8fd0c8, 0x7fb4e0, 0xc99be0][i], Math.PI / 2);
         for (const [dx, dz] of [[-5.4, 0], [5.4, 0]])
             add('cylinder', .25, 46, .25, 0x3c5146, 300 + dx, 23, 268 + dz);
-        // Slalom poles and flags.
         for (let i = 0; i < 10; i++) {
             const x = 216 + i * 11, z = 228 + (i % 2 ? 5 : -5);
             add('cylinder', .25, 14, .25, i % 2 ? 0xc8513d : 0xeef0e4, x, 7, z);
             add('box', 3, 2, .1, i % 2 ? 0xc8513d : 0xeef0e4, x + 1.6, 12.8, z, { solid: false });
         }
-        // Half pipe walls, cube frames and launch towers.
         for (const [x, z, s] of [[230, 310, 9], [256, 316, 12], [288, 312, 15]])
             for (const a of [-1, 1])
                 for (const b of [-1, 1]) {
@@ -46023,13 +46449,13 @@ function createFreeWorld(scene, world, fieldTrees) {
             add('cylinder', 4, h, 4, 0xc3cabd, 330, h / 2, 235 + i * 22);
             helipad(330, h, 235 + i * 22, 6);
         }
-        // Grandstand.
         for (let i = 0; i < 7; i++)
             add('box', 70, 1.4 * (i + 1), 3, i % 2 ? 0xb9c0b4 : 0x7fb4e0, 268, .7 * (i + 1), 372 + i * 3);
         add('box', 74, .7, 24, 0xeef0e4, 268, 22, 382);
         for (const dx of [-34, 0, 34])
             add('box', 1, 22, 1, 0x59635b, 268 + dx, 11, 393);
     }
+    // 숲속 마을 + 큰 집 (Grand estate mansions with pools & gardens) + 나무(많이)
     function village() {
         flat(8, 230, 0xb8ad8c, -270, 265, 2);
         flat(230, 8, 0xb8ad8c, -270, 265, 2);
@@ -46045,7 +46471,24 @@ function createFreeWorld(scene, world, fieldTrees) {
             add('box', w + .1, 1.5, d * .4, 0x3f5560, x, h * .55, z, { solid: false });
             add('box', 1.2, 4, 1.2, 0x8a6a58, x + w * .25, h + 4, z + d * .2);
         }
-        // Bell tower at the crossing; the belfry is open for a tight fly-through.
+        // 큰 집 (2 Grand Estate Mansions with twin wings, porch columns, garden hedges & pool!)
+        const mansions = [[-192, 338], [-348, 194]];
+        for (const [mx, mz] of mansions) {
+            flat(44, 38, 0x8aa366, mx, mz, 3);
+            add('box', 24, 11, 15, 0xf3ece0, mx, 5.5, mz - 3);
+            add('roof', 27, 5.5, 18, 0x7a4236, mx, 13.6, mz - 3);
+            for (const side of [-1, 1]) {
+                add('box', 9, 8, 12, 0xebe2d2, mx + side * 14, 4, mz + 2);
+                add('roof', 11, 4, 14, 0x7a4236, mx + side * 14, 10, mz + 2);
+            }
+            for (const dx of [-4, 0, 4])
+                add('cylinder', .35, 5.5, .35, 0xffffff, mx + dx, 2.75, mz + 5.5);
+            add('box', 11, .8, 3.6, 0xe8e2d5, mx, 5.6, mz + 5.5);
+            // Backyard swimming pool
+            flat(14, 8, 0x55bfd4, mx, mz + 12, 4);
+            parkedCar(mx - 14, 0, mz + 12, Math.PI / 2, 'car', 0xc8513d);
+        }
+        // Village bell tower (open belfry for fly-through)
         for (const [dx, dz] of [[-3.4, -3.4], [3.4, -3.4], [-3.4, 3.4], [3.4, 3.4]])
             add('box', 1.2, 30, 1.2, 0xe0dac8, -270 + dx, 15, 265 + dz);
         add('box', 8, 1, 8, 0xc8bfa8, -270, 13, 265);
@@ -46054,11 +46497,21 @@ function createFreeWorld(scene, world, fieldTrees) {
         const [px, pz] = [-215, 215];
         flat(44, 34, 0x6fa3ac, px, pz, 3);
         add('box', 4, .6, 40, 0x9b8467, px, 3, pz);
-        const clear = (x, z) => houses.every(([hx, hz]) => Math.hypot(x - hx, z - hz) > 13) && Math.abs(x + 270) > 8 && Math.abs(z - 265) > 8 && !(Math.abs(x - px) < 25 && Math.abs(z - pz) < 22);
-        for (let i = 0; i < 210; i++) {
+        // Moving village bus & car
+        spawnTraffic('bus', -370, 263, -170, 263, 0, 8, .2, 0x3c8a56);
+        spawnTraffic('car', -268, 165, -268, 365, 0, 10, .6);
+        const clear = (x, z) => houses.every(([hx, hz]) => Math.hypot(x - hx, z - hz) > 13) && mansions.every(([mx, mz]) => Math.abs(x - mx) > 26 || Math.abs(z - mz) > 23) && Math.abs(x + 270) > 8 && Math.abs(z - 265) > 8 && !(Math.abs(x - px) < 25 && Math.abs(z - pz) < 22);
+        for (let i = 0; i < 320; i++) {
             const x = range(-392, -140), z = range(140, 392);
-            if (clear(x, z))
-                random() < .6 ? pine(x, z, range(7, 17)) : roundTree(x, z, range(6, 11));
+            if (clear(x, z)) {
+                const r = random();
+                if (r < .55)
+                    pine(x, z, range(7, 17));
+                else if (r < .88)
+                    roundTree(x, z, range(6, 11));
+                else
+                    blossomTree(x, z, range(6, 9));
+            }
         }
     }
     function surroundings() {
@@ -46072,22 +46525,51 @@ function createFreeWorld(scene, world, fieldTrees) {
                     add('cylinder', .06, 5, .06, 0x59483d, x + dx, y - 13, z + dz, { solid: false });
             add('box', 2.6, 2, 2.6, 0x9b7448, x, y - 16, z);
         }
-        // Woods along the gaps between districts.
-        for (let i = 0; i < 150; i++) {
+        // Lush woods & tree-lined boulevards filling open greenbelts without overlapping any landmark!
+        const occupied = (x, z) => {
+            if (x > -24 && x < 60 && z > -82 && z < 34)
+                return true; // central field
+            if (Math.abs(x) < 16 || Math.abs(z) < 16)
+                return true; // hoop trails
+            if (x > -128 && x < -20 && z > -140 && z < 142)
+                return true; // shops, heritage, embassies, school
+            if (x > 22 && x < 146 && z > -142 && z < 136)
+                return true; // military base, presidential palace
+            if (x > 48 && x < 162 && z > 142 && z < 388)
+                return true; // airport
+            return false;
+        };
+        for (let i = 0; i < 260; i++) {
             const x = range(-395, 395), z = range(-395, 395), ax = Math.abs(x), az = Math.abs(z);
-            if ((ax > 108 && ax < 134 && az < 392) || (az > 108 && az < 134 && ax < 392 && ax > 12)) {
-                if (!(ax > 108 && az > 135))
-                    roundTree(x, z, range(5, 11));
+            if (occupied(x, z))
+                continue;
+            if ((ax < 142 && az < 142) || (ax > 125 && ax < 148 && az < 390) || (az > 125 && az < 148 && ax < 390)) {
+                const r = random();
+                if (r < .5)
+                    pine(x, z, range(6, 13));
+                else if (r < .85)
+                    roundTree(x, z, range(5, 10));
+                else
+                    blossomTree(x, z, range(5, 9));
             }
         }
-        // Mountains beyond the flight limit close the horizon.
-        for (let i = 0; i < 44; i++) {
-            const side = i % 4, t = (Math.floor(i / 4) / 10 - .5) * 1180, out = range(535, 600), h = range(70, 170), r = range(75, 115);
+        // Snow-capped perimeter mountain range closing the entire horizon (산 많이!).
+        for (let i = 0; i < 56; i++) {
+            const side = i % 4, t = (Math.floor(i / 4) / 13 - .5) * 1220, out = range(525, 605), h = range(80, 195), r = range(75, 120);
             const x = side < 2 ? t : (side === 2 ? out : -out), z = side < 2 ? (side ? out : -out) : t;
-            add('cone', r, h, r, pick([0x879d7c, 0x7c9276, 0x93a688]), x, h / 2 - 4, z, { ry: range(0, 3), solid: false });
+            add('cone', r, h, r, pick([0x7b9174, 0x6e856d, 0x879d7c]), x, h / 2 - 4, z, { ry: range(0, 3), solid: false });
+            if (h > 125)
+                add('cone', r * .34, h * .34, r * .34, 0xedf2f0, x, h * .81 - 4, z, { ry: range(0, 3), solid: false });
         }
     }
     city();
+    shoppingDistrict();
+    militaryBase();
+    culturalHeritage();
+    diplomaticDistrict();
+    schoolCampus();
+    presidentialPalace();
+    airport();
     harbour();
     canyon();
     farm();
@@ -46109,10 +46591,746 @@ function createFreeWorld(scene, world, fieldTrees) {
     }
     body.setEnabled(false);
     return {
-        setActive(active) { group.visible = active; body.setEnabled(active); },
-        update(dt) { for (const rotor of spinners)
-            rotor.rotation.z += dt * .9; },
-        zoneAt(x, z) { return zones.reduce((best, zone) => Math.hypot(x - zone.x, z - zone.z) < Math.hypot(x - best.x, z - best.z) ? zone : best).name; },
+        setActive(active) {
+            group.visible = active;
+            body.setEnabled(active);
+            for (const v of vehicles)
+                v.body.setEnabled(active);
+        },
+        update(dt) {
+            for (const rotor of spinners)
+                rotor.rotation.z += dt * .9;
+            for (const radar of radarSpinners)
+                radar.rotation.y += dt * 1.8;
+            for (const v of vehicles) {
+                const dist = Math.hypot(v.bx - v.ax, v.bz - v.az) || 1;
+                v.t = (v.t + (v.speed / dist) * dt) % 1;
+                const x = v.ax + (v.bx - v.ax) * v.t, z = v.az + (v.bz - v.az) * v.t;
+                v.mesh.position.x = x;
+                v.mesh.position.z = z;
+                v.body.setNextKinematicTranslation({ x, y: v.mesh.position.y + v.height / 2, z });
+            }
+        },
+        zoneAt(x, z) { return FREE_ZONES.reduce((best, zone) => Math.hypot(x - zone.x, z - zone.z) < Math.hypot(x - best.x, z - best.z) ? zone : best).name; },
+    };
+}
+
+const MAX_HP = 100;
+// The 7 difficulty stages from the user's specification.
+const CHALLENGE_TIERS = [
+    { id: 0, name: '초급자', subtitle: '기본 링 · 낮은 장애물 · 경비 탱크 1대', ringCount: 6, ringRadius: 4.6, buildingCount: 6, spikeCount: 8, lavaCount: 2, laserCount: 3, tankCount: 1, turretCount: 0, missileCount: 0, moveSpeed: .35, fireInterval: 3.4, projectileSpeed: 20, homingRate: 0 },
+    { id: 1, name: '중급자', subtitle: '용암 · 가시 · 회전 레이저 · 탱크 & 총 포탑', ringCount: 8, ringRadius: 4.3, buildingCount: 10, spikeCount: 14, lavaCount: 4, laserCount: 6, tankCount: 2, turretCount: 2, missileCount: 0, moveSpeed: .65, fireInterval: 2.6, projectileSpeed: 24, homingRate: 0 },
+    { id: 2, name: '고수', subtitle: '움직이는 링 · 다중 레이저 · 유도 미사일 등장', ringCount: 9, ringRadius: 4.0, buildingCount: 14, spikeCount: 20, lavaCount: 5, laserCount: 9, tankCount: 3, turretCount: 3, missileCount: 1, moveSpeed: .95, fireInterval: 2.1, projectileSpeed: 28, homingRate: .95 },
+    { id: 3, name: '최고고수', subtitle: '밀집 가시·빌딩 · 교차 레이저 · 집중 포화', ringCount: 10, ringRadius: 3.8, buildingCount: 18, spikeCount: 26, lavaCount: 7, laserCount: 12, tankCount: 4, turretCount: 4, missileCount: 2, moveSpeed: 1.25, fireInterval: 1.75, projectileSpeed: 31, homingRate: 1.25 },
+    { id: 4, name: '엄청고수', subtitle: '광범위 용암 · 고속 이동 블록 · 다연장 미사일', ringCount: 12, ringRadius: 3.6, buildingCount: 22, spikeCount: 34, lavaCount: 9, laserCount: 16, tankCount: 5, turretCount: 5, missileCount: 3, moveSpeed: 1.55, fireInterval: 1.45, projectileSpeed: 35, homingRate: 1.5 },
+    { id: 5, name: '매우고수', subtitle: '좁은 링 · 고밀도 레이저망 · 맹렬한 탄막', ringCount: 14, ringRadius: 3.4, buildingCount: 28, spikeCount: 42, lavaCount: 11, laserCount: 20, tankCount: 6, turretCount: 6, missileCount: 4, moveSpeed: 1.9, fireInterval: 1.15, projectileSpeed: 38, homingRate: 1.8 },
+    { id: 6, name: '셀 수 없을 정도의 고수', subtitle: '극한 장애물 · 초고속 레이저 · 전 방위 무기 총동원', ringCount: 16, ringRadius: 3.2, buildingCount: 34, spikeCount: 54, lavaCount: 14, laserCount: 26, tankCount: 8, turretCount: 8, missileCount: 6, moveSpeed: 2.35, fireInterval: .9, projectileSpeed: 42, homingRate: 2.1 },
+];
+function clampTier(index) {
+    return Math.max(0, Math.min(CHALLENGE_TIERS.length - 1, Math.floor(index)));
+}
+function applyDamage(hp, amount, invincible) {
+    if (amount <= 0)
+        return hp;
+    return Math.max(0, hp - amount);
+}
+function pointToSegmentDistSq(p, a, b) {
+    const abx = b.x - a.x, aby = b.y - a.y, abz = b.z - a.z;
+    const apx = p.x - a.x, apy = p.y - a.y, apz = p.z - a.z;
+    const lenSq = abx * abx + aby * aby + abz * abz;
+    const t = lenSq > 1e-8 ? Math.max(0, Math.min(1, (apx * abx + apy * aby + apz * abz) / lenSq)) : 0;
+    const cx = a.x + abx * t - p.x, cy = a.y + aby * t - p.y, cz = a.z + abz * t - p.z;
+    return cx * cx + cy * cy + cz * cz;
+}
+function ringPosition(ring, time) {
+    return {
+        x: ring.x + Math.sin(time * ring.freq + ring.phase) * ring.ampX,
+        y: ring.y + Math.cos(time * ring.freq * .9 + ring.phase) * ring.ampY,
+        z: ring.z,
+    };
+}
+function buildingPosition(b, time) {
+    return {
+        x: b.x + Math.sin(time * b.freq + b.phase) * b.ampX,
+        y: b.y + Math.sin(time * b.freq * 1.1 + b.phase) * b.ampY,
+        z: b.z,
+    };
+}
+function spikePosition(s, time) {
+    return {
+        x: s.x,
+        y: s.y + Math.sin(time * s.freq + s.phase) * s.ampY,
+        z: s.z,
+    };
+}
+function evaluateLaser(l, time) {
+    const half = l.length / 2;
+    if (l.mode === 'pulse') {
+        const cycle = (time * l.freq + l.phase) % 1;
+        const active = cycle < .58;
+        const dx = Math.cos(l.yaw) * half, dz = -Math.sin(l.yaw) * half;
+        return { active, a: { x: l.x - dx, y: l.y, z: l.z - dz }, b: { x: l.x + dx, y: l.y, z: l.z + dz } };
+    }
+    if (l.mode === 'rotate') {
+        const angle = time * l.freq + l.phase;
+        const dx = Math.cos(l.yaw) * Math.cos(angle) * half;
+        const dy = Math.sin(angle) * half;
+        const dz = -Math.sin(l.yaw) * Math.cos(angle) * half;
+        return { active: true, a: { x: l.x - dx, y: Math.max(.5, l.y - dy), z: l.z - dz }, b: { x: l.x + dx, y: Math.max(.5, l.y + dy), z: l.z + dz } };
+    }
+    if (l.mode === 'sweep') {
+        const oy = Math.sin(time * l.freq + l.phase) * l.amp;
+        const dx = Math.cos(l.yaw) * half, dz = -Math.sin(l.yaw) * half;
+        const y = Math.max(1.2, l.y + oy);
+        return { active: true, a: { x: l.x - dx, y, z: l.z - dz }, b: { x: l.x + dx, y, z: l.z + dz } };
+    }
+    const dx = Math.cos(l.yaw) * half, dz = -Math.sin(l.yaw) * half;
+    return { active: true, a: { x: l.x - dx, y: l.y, z: l.z - dz }, b: { x: l.x + dx, y: l.y, z: l.z + dz } };
+}
+// Swept plane-crossing check for circular challenge rings. Accepts crossing in either direction to keep flow fun.
+function crossesRing(prev, curr, center, radius, facingYaw) {
+    const nx = Math.sin(facingYaw), nz = Math.cos(facingYaw);
+    const da = (prev.x - center.x) * nx + (prev.z - center.z) * nz;
+    const db = (curr.x - center.x) * nx + (curr.z - center.z) * nz;
+    if ((da > 0 && db > 0) || (da < 0 && db < 0))
+        return false;
+    if (da === db)
+        return false;
+    const t = -da / (db - da);
+    const ix = prev.x + (curr.x - prev.x) * t - center.x;
+    const iy = prev.y + (curr.y - prev.y) * t - center.y;
+    const iz = prev.z + (curr.z - prev.z) * t - center.z;
+    return ix * ix + iy * iy + iz * iz <= radius * radius;
+}
+function checkLavaHit(p, lavas) {
+    for (const l of lavas) {
+        if (p.y <= l.topY + 1.05 && Math.abs(p.x - l.x) < l.w / 2 + .2 && Math.abs(p.z - l.z) < l.d / 2 + .2)
+            return true;
+    }
+    return false;
+}
+function checkSpikeHit(p, spikes, time, droneRadius = .32) {
+    for (const s of spikes) {
+        const sp = spikePosition(s, time);
+        const dy = p.y - sp.y;
+        if (dy < -s.height / 2 - droneRadius || dy > s.height / 2 + droneRadius)
+            continue;
+        const hNorm = s.inverted ? (dy + s.height / 2) / s.height : (s.height / 2 - dy) / s.height;
+        const rAtY = Math.max(.12, s.radius * Math.max(0, Math.min(1, hNorm))) + droneRadius;
+        const dx = p.x - sp.x, dz = p.z - sp.z;
+        if (dx * dx + dz * dz <= rAtY * rAtY)
+            return true;
+    }
+    return false;
+}
+function stepProjectile(proj, target, dt) {
+    proj.life -= dt;
+    if (proj.life <= 0)
+        return false;
+    if (proj.homingRate > 0) {
+        const tx = target.x - proj.x, ty = target.y - proj.y, tz = target.z - proj.z;
+        const td = Math.hypot(tx, ty, tz) || 1;
+        const cur = Math.hypot(proj.vx, proj.vy, proj.vz) || proj.speed;
+        const blend = Math.min(1, proj.homingRate * dt);
+        let nx = proj.vx / cur + (tx / td - proj.vx / cur) * blend;
+        let ny = proj.vy / cur + (ty / td - proj.vy / cur) * blend;
+        let nz = proj.vz / cur + (tz / td - proj.vz / cur) * blend;
+        const nl = Math.hypot(nx, ny, nz) || 1;
+        proj.vx = nx / nl * proj.speed;
+        proj.vy = ny / nl * proj.speed;
+        proj.vz = nz / nl * proj.speed;
+    }
+    proj.x += proj.vx * dt;
+    proj.y += proj.vy * dt;
+    proj.z += proj.vz * dt;
+    return proj.y > .2;
+}
+function buildTierLayout(tierIndex) {
+    const tier = CHALLENGE_TIERS[clampTier(tierIndex)];
+    let seed = 7001 + tier.id * 9973;
+    const random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    const range = (min, max) => min + random() * (max - min);
+    // 1. Winding ring corridor extending forward from launch pad (0, 0, 7).
+    const rings = [];
+    const spacing = 21;
+    const points = [];
+    for (let i = 0; i < tier.ringCount; i++) {
+        const z = -18 - i * spacing;
+        const wave = Math.sin(i * .62) * (18 + tier.id * 3.5);
+        const y = 5.5 + Math.sin(i * .9 + tier.id) * 2.5 + tier.id * .5;
+        points.push({ x: wave, y: Math.max(4.5, y), z });
+    }
+    for (let i = 0; i < points.length; i++) {
+        const p = points[i], next = points[i + 1], prev = points[i - 1] ?? { x: 0, z: 7 };
+        const dx = (next ? next.x - p.x : p.x - prev.x), dz = (next ? next.z - p.z : p.z - prev.z);
+        const yaw = Math.atan2(dx, dz);
+        const moving = tier.id >= 2 && i > 0 && i % 2 === 1;
+        rings.push({
+            x: p.x, y: p.y, z: p.z, radius: tier.ringRadius, yaw,
+            ampX: moving ? Math.min(7, 2.2 + tier.id * .8) : 0,
+            ampY: moving && tier.id >= 4 ? Math.min(3.5, 1 + tier.id * .4) : 0,
+            freq: (.7 + tier.id * .18) * Math.max(.5, tier.moveSpeed * .65),
+            phase: i * 1.3,
+        });
+    }
+    const corridorPoint = (t) => {
+        const idx = t * (points.length - 1);
+        const i = Math.min(points.length - 2, Math.max(0, Math.floor(idx)));
+        const f = idx - i;
+        const a = points[i], b = points[i + 1];
+        return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, z: a.z + (b.z - a.z) * f };
+    };
+    const clearOfRings = (x, z, minDist) => rings.every(r => Math.hypot(x - r.x, z - r.z) > minDist);
+    // 2. Obstacle buildings (static towers + moving obstacle slabs on higher tiers).
+    const buildings = [];
+    const bColors = [0x46515c, 0x59544f, 0x3c4a54, 0x66584c, 0x384248];
+    for (let i = 0; i < tier.buildingCount; i++) {
+        const c = corridorPoint((i + .5) / tier.buildingCount);
+        const side = i % 2 === 0 ? -1 : 1;
+        const offset = range(11, 26);
+        const x = c.x + side * offset, z = c.z + range(-6, 6);
+        if (!clearOfRings(x, z, 8.5))
+            continue;
+        const moving = tier.id >= 3 && i % 3 === 0;
+        const w = moving ? range(4, 6) : range(6, 13), d = moving ? range(4, 6) : range(6, 13), h = moving ? range(8, 14) : range(14, 34 + tier.id * 3);
+        buildings.push({
+            x, y: moving ? range(6, 13) : h / 2, z, w, h, d,
+            color: bColors[i % bColors.length],
+            ampX: moving ? range(4, 8) : 0,
+            ampY: moving && tier.id >= 5 ? range(2, 4) : 0,
+            freq: (.8 + random() * .5) * tier.moveSpeed,
+            phase: random() * 6.28,
+        });
+    }
+    // 3. Spikes (sharp ground clusters, tall spike columns, oscillating spike traps).
+    const spikes = [];
+    for (let i = 0; i < tier.spikeCount; i++) {
+        const c = corridorPoint((i + .3) / tier.spikeCount);
+        const side = i % 2 === 0 ? 1 : -1;
+        const nearCenter = tier.id >= 2 && i % 4 === 0;
+        const x = c.x + (nearCenter ? range(-4.5, 4.5) : side * range(5.5, 18));
+        const z = c.z + range(-8, 8);
+        if (z > -10 || !clearOfRings(x, z, 5.2))
+            continue;
+        const h = range(4, 9 + tier.id * 1.2);
+        const moving = tier.id >= 1 && i % 3 === 0;
+        spikes.push({
+            x, y: h / 2, z, radius: range(1.1, 2.0), height: h,
+            ampY: moving ? range(1.5, 3.5) : 0,
+            freq: (1.1 + random() * .6) * tier.moveSpeed,
+            phase: random() * 6.28,
+        });
+    }
+    // 4. Lava pools beneath corridor & valleys.
+    const lavas = [];
+    for (let i = 0; i < tier.lavaCount; i++) {
+        const c = corridorPoint((i + .5) / tier.lavaCount);
+        const w = range(18, 32 + tier.id * 2), d = range(14, 24);
+        lavas.push({ x: c.x + range(-10, 10), z: Math.min(-16, c.z + range(-5, 5)), w, d, topY: .28 });
+    }
+    // 5. Lasers (static barriers, sweeping beams, rotating windmills, pulsing gates).
+    const lasers = [];
+    const modes = tier.id === 0 ? ['static', 'pulse'] : tier.id === 1 ? ['static', 'sweep', 'pulse'] : ['sweep', 'rotate', 'pulse'];
+    for (let i = 0; i < tier.laserCount; i++) {
+        const c = corridorPoint((i + .45) / tier.laserCount);
+        const mode = modes[i % modes.length];
+        const length = mode === 'rotate' ? range(11, 17 + tier.id) : range(14, 24);
+        lasers.push({
+            x: c.x + range(-4, 4),
+            y: Math.max(4, c.y + range(-2, 3)),
+            z: Math.min(-14, c.z + range(-6, 6)),
+            length,
+            yaw: range(-0.25, .25),
+            mode,
+            amp: mode === 'sweep' ? range(2.8, 5.5) : 0,
+            freq: (mode === 'pulse' ? .35 + tier.id * .06 : (.65 + random() * .45) * Math.max(.5, tier.moveSpeed)),
+            phase: random() * 6.28,
+        });
+    }
+    // 6. Weapons: Tanks (탱크), Machine-gun Turrets (총), Missile Launchers (미사일).
+    const weapons = [];
+    const placeWeapon = (kind, count, spreadMin, spreadMax, rangeDist, intervalScale) => {
+        for (let i = 0; i < count; i++) {
+            const c = corridorPoint((i + .6) / (count + .4));
+            const side = (i + (kind === 'turret' ? 1 : 0)) % 2 === 0 ? -1 : 1;
+            const x = c.x + side * range(spreadMin, spreadMax);
+            const z = Math.min(-22, c.z + range(-8, 8));
+            weapons.push({
+                kind, x, y: 0, z,
+                range: rangeDist,
+                fireInterval: tier.fireInterval * intervalScale,
+                phase: random() * tier.fireInterval,
+            });
+        }
+    };
+    placeWeapon('tank', tier.tankCount, 14, 28, 95, 1.15);
+    placeWeapon('turret', tier.turretCount, 12, 24, 80, .72);
+    placeWeapon('missile', tier.missileCount, 18, 34, 125, 1.55);
+    return { tier, rings, buildings, spikes, lavas, lasers, weapons };
+}
+
+function createChallengeArena(scene, world) {
+    const root = new Group();
+    root.visible = false;
+    scene.add(root);
+    const stageGroup = new Group();
+    root.add(stageGroup);
+    // Shared arena ground plane (tactical slate ground so lava, lasers and rings pop vividly).
+    const ground = new Mesh(new PlaneGeometry(1100, 1100).rotateX(-Math.PI / 2), new MeshStandardMaterial({ color: 0x363d3f, roughness: .95, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+    ground.position.y = -0.02;
+    ground.receiveShadow = true;
+    root.add(ground);
+    const arenaGrid = new GridHelper(760, 76, 0x526166, 0x434d50);
+    arenaGrid.position.set(0, .02, -160);
+    arenaGrid.material.transparent = true;
+    arenaGrid.material.opacity = .32;
+    root.add(arenaGrid);
+    // Shared geometries for projectiles and hazards.
+    const boxGeo = new BoxGeometry(1, 1, 1);
+    const cylGeo = new CylinderGeometry(1, 1, 1, 12);
+    const coneGeo = new ConeGeometry(1, 1, 8);
+    const sphereGeo = new SphereGeometry(1, 10, 8);
+    const projMats = {
+        tank: new MeshBasicMaterial({ color: 0xffb833 }),
+        turret: new MeshBasicMaterial({ color: 0xfff078 }),
+        missile: new MeshBasicMaterial({ color: 0xff3b3b }),
+        flame: new MeshBasicMaterial({ color: 0xff9429 }),
+    };
+    let active = false;
+    let simTime = 0;
+    let ringIndex = 0;
+    let hazardCooldown = 0;
+    let layout = buildTierLayout(0);
+    let rigidBodies = [];
+    let ringViews = [];
+    let buildingViews = [];
+    let spikeViews = [];
+    let lavaMats = [];
+    let laserViews = [];
+    let weaponViews = [];
+    let projectiles = [];
+    function clearProjectiles() {
+        for (const p of projectiles)
+            stageGroup.remove(p.mesh);
+        projectiles = [];
+    }
+    function clearStage() {
+        clearProjectiles();
+        for (const b of rigidBodies)
+            world.removeRigidBody(b);
+        rigidBodies = [];
+        while (stageGroup.children.length > 0)
+            stageGroup.remove(stageGroup.children[0]);
+        ringViews = [];
+        buildingViews = [];
+        spikeViews = [];
+        lavaMats = [];
+        laserViews = [];
+        weaponViews = [];
+    }
+    function updateRingColors() {
+        ringViews.forEach((rv, i) => {
+            const passed = i < ringIndex, current = i === ringIndex;
+            rv.mat.color.setHex(passed ? 0x507d58 : current ? 0xd7ff7a : 0x6fbbe8);
+            rv.mat.emissive.setHex(passed ? 0x132b19 : current ? 0x88cc22 : 0x1b4c6e);
+            rv.mat.emissiveIntensity = current ? .95 : .35;
+            rv.beacon.visible = current;
+        });
+    }
+    function buildWeaponMesh(w) {
+        const base = new Group();
+        base.position.set(w.x, w.y, w.z);
+        const turret = new Group();
+        if (w.kind === 'tank') {
+            // Armored tank hull & treads (탱크)
+            const hullMat = new MeshStandardMaterial({ color: 0x4b5c42, roughness: .85 });
+            const treadMat = new MeshStandardMaterial({ color: 0x242926, roughness: .95 });
+            const barrelMat = new MeshStandardMaterial({ color: 0x2e362c, roughness: .6 });
+            const hull = new Mesh(boxGeo, hullMat);
+            hull.scale.set(4.4, 1.6, 6.8);
+            hull.position.y = 1.1;
+            hull.castShadow = true;
+            base.add(hull);
+            for (const sx of [-2.2, 2.2]) {
+                const tr = new Mesh(boxGeo, treadMat);
+                tr.scale.set(.9, 1.2, 7.2);
+                tr.position.set(sx, .6, 0);
+                base.add(tr);
+            }
+            turret.position.set(0, 2.2, 0);
+            const head = new Mesh(boxGeo, new MeshStandardMaterial({ color: 0x5b6e4e, roughness: .8 }));
+            head.scale.set(3.0, 1.25, 3.4);
+            head.castShadow = true;
+            turret.add(head);
+            const barrel = new Mesh(cylGeo, barrelMat);
+            barrel.scale.set(.26, 5.4, .26);
+            barrel.rotation.x = Math.PI / 2;
+            barrel.position.set(0, .1, 3.2);
+            turret.add(barrel);
+            const tip = new Mesh(cylGeo, new MeshBasicMaterial({ color: 0xff7b29 }));
+            tip.scale.set(.32, .4, .32);
+            tip.rotation.x = Math.PI / 2;
+            tip.position.set(0, .1, 5.9);
+            turret.add(tip);
+            base.add(turret);
+            const rb = world.createRigidBody(bg.RigidBodyDesc.fixed().setTranslation(w.x, 1.5, w.z));
+            world.createCollider(bg.ColliderDesc.cuboid(2.5, 1.5, 3.6), rb);
+            rb.setEnabled(active);
+            rigidBodies.push(rb);
+        }
+        else if (w.kind === 'turret') {
+            // Twin-barrel rapid gun turret (총)
+            const ped = new Mesh(cylGeo, new MeshStandardMaterial({ color: 0x4b5359, roughness: .8 }));
+            ped.scale.set(2.1, 2.6, 2.1);
+            ped.position.y = 1.3;
+            ped.castShadow = true;
+            base.add(ped);
+            turret.position.set(0, 3.1, 0);
+            const pod = new Mesh(boxGeo, new MeshStandardMaterial({ color: 0x737d84, roughness: .6 }));
+            pod.scale.set(2.4, 1.5, 2.6);
+            turret.add(pod);
+            for (const bx of [-0.55, .55]) {
+                const gun = new Mesh(cylGeo, new MeshStandardMaterial({ color: 0x23292e }));
+                gun.scale.set(.16, 3.8, .16);
+                gun.rotation.x = Math.PI / 2;
+                gun.position.set(bx, .05, 2.4);
+                turret.add(gun);
+            }
+            const visor = new Mesh(boxGeo, new MeshBasicMaterial({ color: 0xffe45c }));
+            visor.scale.set(1.6, .3, .2);
+            visor.position.set(0, .45, 1.35);
+            turret.add(visor);
+            base.add(turret);
+            const rb = world.createRigidBody(bg.RigidBodyDesc.fixed().setTranslation(w.x, 2, w.z));
+            world.createCollider(bg.ColliderDesc.cylinder(2, 2.1), rb);
+            rb.setEnabled(active);
+            rigidBodies.push(rb);
+        }
+        else {
+            // Multi-tube Missile Launcher (미사일)
+            const chassis = new Mesh(boxGeo, new MeshStandardMaterial({ color: 0x4b4642, roughness: .85 }));
+            chassis.scale.set(4.2, 1.9, 6.0);
+            chassis.position.y = 1.1;
+            chassis.castShadow = true;
+            base.add(chassis);
+            turret.position.set(0, 3.1, 0);
+            const rack = new Mesh(boxGeo, new MeshStandardMaterial({ color: 0x63574f, roughness: .75 }));
+            rack.scale.set(3.2, 2.0, 3.8);
+            rack.rotation.x = -0.25;
+            turret.add(rack);
+            for (const mx of [-0.8, .8])
+                for (const my of [-0.45, .45]) {
+                    const cap = new Mesh(coneGeo, new MeshBasicMaterial({ color: 0xff3b3b }));
+                    cap.scale.set(.42, 1.1, .42);
+                    cap.rotation.x = Math.PI / 2 - .25;
+                    cap.position.set(mx, my + .45, 2.2);
+                    turret.add(cap);
+                }
+            base.add(turret);
+            const rb = world.createRigidBody(bg.RigidBodyDesc.fixed().setTranslation(w.x, 2, w.z));
+            world.createCollider(bg.ColliderDesc.cuboid(2.3, 2, 3.2), rb);
+            rb.setEnabled(active);
+            rigidBodies.push(rb);
+        }
+        stageGroup.add(base);
+        return { def: w, base, turret, timer: w.phase };
+    }
+    function spawnProjectile(w, origin, target) {
+        const dx = target.x - origin.x, dy = target.y - origin.y, dz = target.z - origin.z;
+        const dist = Math.hypot(dx, dy, dz) || 1;
+        const tier = layout.tier;
+        const speed = w.kind === 'turret' ? tier.projectileSpeed * 1.35 : w.kind === 'missile' ? tier.projectileSpeed * .82 : tier.projectileSpeed;
+        const damage = w.kind === 'missile' ? 34 : w.kind === 'tank' ? 28 : 12;
+        const radius = w.kind === 'missile' ? .85 : w.kind === 'tank' ? .75 : .5;
+        const proj = {
+            kind: w.kind, x: origin.x, y: origin.y, z: origin.z,
+            vx: dx / dist * speed, vy: dy / dist * speed, vz: dz / dist * speed,
+            speed, homingRate: w.kind === 'missile' ? tier.homingRate : 0,
+            damage, radius, life: w.kind === 'missile' ? 5.5 : 4.0,
+        };
+        const mesh = new Group();
+        mesh.position.set(origin.x, origin.y, origin.z);
+        if (w.kind === 'missile') {
+            const body = new Mesh(cylGeo, projMats.missile);
+            body.scale.set(.28, 2.2, .28);
+            body.rotation.x = Math.PI / 2;
+            mesh.add(body);
+            const nose = new Mesh(coneGeo, new MeshBasicMaterial({ color: 0xffffff }));
+            nose.scale.set(.3, .75, .3);
+            nose.rotation.x = Math.PI / 2;
+            nose.position.z = 1.35;
+            mesh.add(nose);
+            const flame = new Mesh(coneGeo, projMats.flame);
+            flame.scale.set(.35, 1.2, .35);
+            flame.rotation.x = -Math.PI / 2;
+            flame.position.z = -1.55;
+            mesh.add(flame);
+        }
+        else if (w.kind === 'tank') {
+            const shell = new Mesh(sphereGeo, projMats.tank);
+            shell.scale.set(.52, .52, 1.1);
+            mesh.add(shell);
+        }
+        else {
+            const bullet = new Mesh(cylGeo, projMats.turret);
+            bullet.scale.set(.16, 1.5, .16);
+            bullet.rotation.x = Math.PI / 2;
+            mesh.add(bullet);
+        }
+        mesh.lookAt(target.x, target.y, target.z);
+        stageGroup.add(mesh);
+        projectiles.push({ proj, mesh });
+    }
+    function loadTier(tierIndex) {
+        clearStage();
+        layout = buildTierLayout(clampTier(tierIndex));
+        simTime = 0;
+        ringIndex = 0;
+        hazardCooldown = 0;
+        // 1. Rings (동그란 링)
+        const beaconGeo = new CylinderGeometry(.22, .22, 60, 8);
+        const beaconMat = new MeshBasicMaterial({ color: 0xd7ff7a, transparent: true, opacity: .22 });
+        for (const r of layout.rings) {
+            const mat = new MeshStandardMaterial({ color: 0x6fbbe8, emissive: 0x1b4c6e, emissiveIntensity: .35, roughness: .4 });
+            const mesh = new Mesh(new TorusGeometry(r.radius, .32, 10, 32), mat);
+            mesh.position.set(r.x, r.y, r.z);
+            mesh.rotation.y = r.yaw;
+            mesh.castShadow = true;
+            const beacon = new Mesh(beaconGeo, beaconMat);
+            beacon.position.set(0, 30, 0);
+            mesh.add(beacon);
+            stageGroup.add(mesh);
+            ringViews.push({ def: r, mesh, beacon, mat });
+        }
+        updateRingColors();
+        // 2. Obstacle Buildings & Moving Slabs (건물 장애물)
+        for (const b of layout.buildings) {
+            const moving = b.ampX !== 0 || b.ampY !== 0;
+            const mat = new MeshStandardMaterial({
+                color: moving ? 0x8a4b3c : b.color,
+                roughness: .85,
+                emissive: moving ? 0x2b120b : 0x000000,
+            });
+            const mesh = new Mesh(boxGeo, mat);
+            mesh.scale.set(b.w, b.h, b.d);
+            mesh.position.set(b.x, b.y, b.z);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            stageGroup.add(mesh);
+            const rbDesc = moving
+                ? bg.RigidBodyDesc.kinematicPositionBased().setTranslation(b.x, b.y, b.z)
+                : bg.RigidBodyDesc.fixed().setTranslation(b.x, b.y, b.z);
+            const rb = world.createRigidBody(rbDesc);
+            world.createCollider(bg.ColliderDesc.cuboid(b.w / 2, b.h / 2, b.d / 2), rb);
+            rb.setEnabled(active);
+            rigidBodies.push(rb);
+            buildingViews.push({ def: b, mesh, body: rb, moving });
+        }
+        // 3. Spikes (가시)
+        const spikeMat = new MeshStandardMaterial({ color: 0x2b2d30, roughness: .55, metalness: .35 });
+        const tipMat = new MeshStandardMaterial({ color: 0xe83b3b, emissive: 0x781414, roughness: .4 });
+        for (const s of layout.spikes) {
+            const g = new Group();
+            g.position.set(s.x, s.y, s.z);
+            const body = new Mesh(coneGeo, spikeMat);
+            body.scale.set(s.radius, s.height, s.radius);
+            body.castShadow = true;
+            g.add(body);
+            const tip = new Mesh(coneGeo, tipMat);
+            tip.scale.set(s.radius * .42, s.height * .36, s.radius * .42);
+            tip.position.y = s.height * .34;
+            g.add(tip);
+            stageGroup.add(g);
+            spikeViews.push({ def: s, mesh: g });
+        }
+        // 4. Lava pools (용암)
+        for (const l of layout.lavas) {
+            const lavaMat = new MeshStandardMaterial({ color: 0xff4d1a, emissive: 0xff3300, emissiveIntensity: 1.1, roughness: .35 });
+            const pool = new Mesh(boxGeo, lavaMat);
+            pool.scale.set(l.w, .4, l.d);
+            pool.position.set(l.x, l.topY - .2, l.z);
+            stageGroup.add(pool);
+            lavaMats.push(lavaMat);
+            // Obsidian rim around lava pool
+            const rimMat = new MeshStandardMaterial({ color: 0x262222, roughness: .95 });
+            for (const side of [-1, 1]) {
+                const rx = new Mesh(boxGeo, rimMat);
+                rx.scale.set(l.w + 1.4, .7, .9);
+                rx.position.set(l.x, .35, l.z + side * (l.d / 2 + .3));
+                stageGroup.add(rx);
+                const rz = new Mesh(boxGeo, rimMat);
+                rz.scale.set(.9, .7, l.d + 1.4);
+                rz.position.set(l.x + side * (l.w / 2 + .3), .35, l.z);
+                stageGroup.add(rz);
+            }
+        }
+        // 5. Lasers (레이저)
+        const emitterMat = new MeshStandardMaterial({ color: 0x2a2f33, roughness: .6 });
+        for (const l of layout.lasers) {
+            const beamMat = new MeshBasicMaterial({ color: 0xff1e56, transparent: true, opacity: .92 });
+            const beam = new Mesh(cylGeo, beamMat);
+            const emitterA = new Mesh(boxGeo, emitterMat);
+            emitterA.scale.set(1.1, 1.1, 1.1);
+            const emitterB = new Mesh(boxGeo, emitterMat);
+            emitterB.scale.set(1.1, 1.1, 1.1);
+            stageGroup.add(beam, emitterA, emitterB);
+            laserViews.push({ def: l, beam, beamMat, emitterA, emitterB });
+        }
+        // 6. Weapons (탱크, 총 포탑, 미사일 발사대)
+        for (const w of layout.weapons)
+            weaponViews.push(buildWeaponMesh(w));
+        syncDynamicMeshes();
+    }
+    const tmpA = new Vector3(), tmpB = new Vector3(), tmpDir = new Vector3(), tmpUp = new Vector3(0, 1, 0);
+    function syncDynamicMeshes() {
+        for (const rv of ringViews) {
+            const p = ringPosition(rv.def, simTime);
+            rv.mesh.position.set(p.x, p.y, p.z);
+        }
+        for (const bv of buildingViews) {
+            if (!bv.moving)
+                continue;
+            const p = buildingPosition(bv.def, simTime);
+            bv.mesh.position.set(p.x, p.y, p.z);
+            bv.body.setNextKinematicTranslation(p);
+        }
+        for (const sv of spikeViews) {
+            if (!sv.def.ampY)
+                continue;
+            const p = spikePosition(sv.def, simTime);
+            sv.mesh.position.set(p.x, p.y, p.z);
+        }
+        const pulse = .95 + Math.sin(simTime * 3.2) * .25;
+        for (const lm of lavaMats)
+            lm.emissiveIntensity = pulse;
+        for (const lv of laserViews) {
+            const ev = evaluateLaser(lv.def, simTime);
+            tmpA.set(ev.a.x, ev.a.y, ev.a.z);
+            tmpB.set(ev.b.x, ev.b.y, ev.b.z);
+            tmpDir.copy(tmpB).sub(tmpA);
+            const len = tmpDir.length() || 1;
+            lv.emitterA.position.copy(tmpA);
+            lv.emitterB.position.copy(tmpB);
+            lv.beam.position.copy(tmpA).add(tmpB).multiplyScalar(.5);
+            lv.beam.scale.set(ev.active ? .22 : .06, len, ev.active ? .22 : .06);
+            lv.beam.quaternion.setFromUnitVectors(tmpUp, tmpDir.divideScalar(len));
+            lv.beamMat.opacity = ev.active ? .92 : .18;
+            lv.beamMat.color.setHex(ev.active ? 0xff1e56 : 0xffa0b8);
+        }
+    }
+    loadTier(0);
+    return {
+        loadTier,
+        setActive(on) {
+            active = on;
+            root.visible = on;
+            for (const b of rigidBodies)
+                b.setEnabled(on);
+            if (!on)
+                clearProjectiles();
+        },
+        reset() {
+            simTime = 0;
+            ringIndex = 0;
+            hazardCooldown = 0;
+            clearProjectiles();
+            for (const wv of weaponViews)
+                wv.timer = wv.def.phase;
+            updateRingColors();
+            syncDynamicMeshes();
+        },
+        step(dt, prevPos, pos, running, paused) {
+            if (!active || paused)
+                return { damage: 0 };
+            simTime += dt;
+            hazardCooldown = Math.max(0, hazardCooldown - dt);
+            syncDynamicMeshes();
+            const res = { damage: 0 };
+            if (!running)
+                return res;
+            // 1. Check current target ring crossing
+            if (ringIndex < layout.rings.length) {
+                const r = layout.rings[ringIndex];
+                const center = ringPosition(r, simTime);
+                if (crossesRing(prevPos, pos, center, r.radius, r.yaw)) {
+                    ringIndex++;
+                    res.ringPassed = ringIndex;
+                    updateRingColors();
+                    if (ringIndex === layout.rings.length)
+                        res.completed = true;
+                }
+            }
+            // 2. Hazard hits (lava, spikes, active lasers) with short grace cooldown
+            if (hazardCooldown <= 0) {
+                if (checkLavaHit(pos, layout.lavas)) {
+                    res.damage += 25;
+                    res.hitReason = '용암 화상! 고도를 높이세요';
+                    res.knockback = { x: 0, y: 8, z: 0 };
+                    hazardCooldown = .6;
+                }
+                else if (checkSpikeHit(pos, layout.spikes, simTime)) {
+                    res.damage += 22;
+                    res.hitReason = '가시 장애물 피격!';
+                    hazardCooldown = .6;
+                }
+                else {
+                    for (const lv of laserViews) {
+                        const ev = evaluateLaser(lv.def, simTime);
+                        if (!ev.active)
+                            continue;
+                        if (pointToSegmentDistSq(pos, ev.a, ev.b) < .65 * .65) {
+                            res.damage += 20;
+                            res.hitReason = '레이저 빔 피격!';
+                            hazardCooldown = .55;
+                            break;
+                        }
+                    }
+                }
+            }
+            // 3. Weapons track drone & fire once drone leaves the safe start pad
+            const engaged = pos.z < 3 || pos.y > 2.0;
+            for (const wv of weaponViews) {
+                const dx = pos.x - wv.def.x, dz = pos.z - wv.def.z;
+                const dist = Math.hypot(dx, pos.y - wv.def.y, dz);
+                if (dist < wv.def.range) {
+                    wv.turret.rotation.y = Math.atan2(dx, dz);
+                    if (engaged) {
+                        wv.timer -= dt;
+                        if (wv.timer <= 0) {
+                            wv.timer = wv.def.fireInterval;
+                            const muzzleY = wv.def.kind === 'tank' ? 2.3 : 3.2;
+                            spawnProjectile(wv.def, { x: wv.def.x, y: muzzleY, z: wv.def.z }, pos);
+                        }
+                    }
+                }
+            }
+            // 4. Advance & collide projectiles
+            for (let i = projectiles.length - 1; i >= 0; i--) {
+                const pv = projectiles[i];
+                const alive = stepProjectile(pv.proj, pos, dt);
+                if (!alive) {
+                    stageGroup.remove(pv.mesh);
+                    projectiles.splice(i, 1);
+                    continue;
+                }
+                pv.mesh.position.set(pv.proj.x, pv.proj.y, pv.proj.z);
+                pv.mesh.lookAt(pv.proj.x + pv.proj.vx, pv.proj.y + pv.proj.vy, pv.proj.z + pv.proj.vz);
+                const dx = pv.proj.x - pos.x, dy = pv.proj.y - pos.y, dz = pv.proj.z - pos.z;
+                const hitR = pv.proj.radius + .35;
+                if (dx * dx + dy * dy + dz * dz <= hitR * hitR) {
+                    res.damage += pv.proj.damage;
+                    res.hitReason = pv.proj.kind === 'missile' ? '유도 미사일 피격!' : pv.proj.kind === 'tank' ? '탱크 포탄 피격!' : '기관총 포탑 피격!';
+                    const sp = pv.proj.speed || 1;
+                    res.knockback = { x: pv.proj.vx / sp * 6, y: 3.5, z: pv.proj.vz / sp * 6 };
+                    stageGroup.remove(pv.mesh);
+                    projectiles.splice(i, 1);
+                }
+            }
+            return res;
+        },
+        getRingIndex() { return ringIndex; },
+        getRingCount() { return layout.rings.length; },
+        getLayout() { return layout; },
     };
 }
 
@@ -46168,7 +47386,8 @@ box(1, .02, .15, white, 0, .06, 7);
 // Seeded scenery keeps the training field consistent on every visit.
 let seed = 51;
 function random() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
-const fieldTrees = [];
+const fieldTreeGroup = new Group();
+scene.add(fieldTreeGroup);
 for (let i = 0; i < 100; i++) {
     let x = (random() - .5) * 210, z = (random() - .5) * 210;
     if (x > -15 && x < 58 && z > -72 && z < 24)
@@ -46176,13 +47395,12 @@ for (let i = 0; i < 100; i++) {
     const h = 3 + random() * 6;
     const trunk = new Mesh(new CylinderGeometry(.25, .4, h * .5, 6), mat(0x716e4f));
     trunk.position.set(x, h * .25, z);
-    scene.add(trunk);
+    fieldTreeGroup.add(trunk);
     const r = 2 + random() * 1.5;
-    fieldTrees.push({ x, z, h, r });
     const crown = new Mesh(new ConeGeometry(r, h, 7), mat(i % 2 ? 0x566e4d : 0x677c55));
     crown.position.set(x, h * .8, z);
     crown.castShadow = true;
-    scene.add(crown);
+    fieldTreeGroup.add(crown);
 }
 for (let i = 0; i < 17; i++) {
     box(.12, 1.1, .12, dark, -15, .55, 18 - i * 5);
@@ -46244,15 +47462,27 @@ drone.add(body);
 const top = new Mesh(new BoxGeometry(.3, .08, .32), lime);
 top.position.y = .12;
 drone.add(top);
+const rotors = [];
+const bladeMat = new MeshStandardMaterial({ color: 0x1b2b22, roughness: .5 });
 for (const x of [-0.43, .43])
     for (const z of [-0.4, .4]) {
         const arm = new Mesh(new BoxGeometry(.13, .08, .7), dark);
         arm.position.set(x / 2, 0, z / 2);
         arm.rotation.y = x * z > 0 ? -0.8 : .8;
         drone.add(arm);
-        const rotor = new Mesh(new CylinderGeometry(.31, .31, .02, 24), new MeshStandardMaterial({ color: 0xd0dbb8, transparent: true, opacity: .65 }));
+        const rotor = new Group();
         rotor.position.set(x, .08, z);
+        rotor.userData.dir = x * z > 0 ? 1 : -1;
+        const disc = new Mesh(new CylinderGeometry(.31, .31, .015, 24), new MeshStandardMaterial({ color: 0xd0dbb8, transparent: true, opacity: .45 }));
+        rotor.add(disc);
+        const blade = new Mesh(new BoxGeometry(.56, .018, .055), bladeMat);
+        blade.position.y = .012;
+        rotor.add(blade);
+        const hub = new Mesh(new CylinderGeometry(.045, .045, .04, 10), lime);
+        hub.position.y = .015;
+        rotor.add(hub);
         drone.add(rotor);
+        rotors.push(rotor);
     }
 drone.traverse(o => { if (o instanceof Mesh)
     o.castShadow = true; });
@@ -46280,7 +47510,7 @@ const collider = world.createCollider(bg.ColliderDesc.ball(.24).setMass(.8).setR
 rigid.lockRotations(true, true);
 const attitude = new Quaternion(), turn = new Quaternion(), euler = new Euler(0, 0, 0, 'YXZ'), bodyRate = new Vector3(), nose = new Vector3(), up = new Vector3();
 let viewYaw = 0;
-let yaw = 0, pitch = 0, roll = 0, running = false, paused = false, started = false, fpv = false, time = 0, crashes = 0, gate = 0, hover = 0, cooldown = 0, course = 'race', previous = { x: 0, y: .3, z: 7 }, noticeUntil = 0;
+let yaw = 0, pitch = 0, roll = 0, running = false, paused = false, started = false, fpv = false, time = 0, crashes = 0, gate = 0, hover = 0, cooldown = 0, course = 'race', tierIndex = 0, hp = MAX_HP, flashUntil = 0, previous = { x: 0, y: .3, z: 7 }, noticeUntil = 0;
 const keys = new Set();
 const input = { pitch: 0, roll: 0, yaw: 0, lift: 0 }, keyStick = { pitch: 0, roll: 0, yaw: 0, lift: 0 };
 let touch = { pitch: 0, roll: 0, yaw: 0, lift: 0 };
@@ -46302,7 +47532,7 @@ try {
 }
 catch { }
 const mode = () => ($('mode').value); // Records are kept per gear, by the fastest one used in the run. N keeps the original key so earlier records stay.
-const bestKey = () => `${course}-${mode()}${topGear === 1 ? '' : `-${gears[topGear].letter}`}`;
+const bestKey = () => course === 'challenge' ? `challenge-${tierIndex}-${mode()}-${gears[topGear].letter}` : `${course}-${mode()}${topGear === 1 ? '' : `-${gears[topGear].letter}`}`;
 // A real throttle stick has no spring. A gamepad stick does, so it always reads as an absolute position with hover in the middle.
 const holdsThrottle = () => mode() === 'manual' && settings.throttle === 'hold' && !padConnected;
 function showGear() { const manual = mode() === 'manual'; document.querySelectorAll('[data-gear]').forEach((b, i) => { b.setAttribute('aria-pressed', String(i === settings.gear)); b.querySelector('small').textContent = manual ? `추력 ${Math.round(gears[i].power * 100)}%` : `${Math.round(gears[i].speed * 3.6)} km/h`; }); $('gear-title').textContent = manual ? '추력 제한' : '속도 단계'; }
@@ -46313,61 +47543,99 @@ else if (gear > topGear)
     topGear = gear; showGear(); showBest(); const g = gears[gear]; notice(mode() === 'manual' ? `${g.letter} · 추력 제한 ${Math.round(g.power * 100)}%` : `${g.letter} ${g.name} · 최고 ${Math.round(g.speed * 3.6)} km/h`); }
 function showBest() { $('best').textContent = bests[bestKey()] ? formatTime(bests[bestKey()]) : '첫 기록을 만들어보세요'; }
 function notice(text) { $('notice').textContent = text; noticeUntil = performance.now() + 2200; }
-function progress() { $('gate-progress').innerHTML = course === 'race' ? gates.map((_, i) => `<span class="${i < gate ? 'done' : i === gate ? 'active' : ''}">${i < gate ? '✓' : i + 1}</span>`).join('') : ''; gateViews.forEach((g, i) => { g.visible = course === 'race'; const color = i < gate ? 0x779d72 : i === gate ? 0xd4f48d : 0xd9deca; for (let j = 0; j < 4; j++)
+function showHp() { const on = course === 'challenge'; $('hp-wrap').classList.toggle('hidden', !on); if (!on)
+    return; $('hp-badge').textContent = settings.invincible ? '무적' : 'HP'; $('hp-value').textContent = settings.invincible ? '∞' : String(Math.round(hp)); const fill = $('hp-fill'); fill.style.width = settings.invincible ? '100%' : `${Math.max(0, hp)}%`; fill.style.background = settings.invincible ? '#7dd3fc' : hp > 55 ? '#a8e66e' : hp > 25 ? '#f2bd2e' : '#ff4d4d'; }
+function progress() { if (course === 'race') {
+    $('gate-progress').innerHTML = gates.map((_, i) => `<span class="${i < gate ? 'done' : i === gate ? 'active' : ''}">${i < gate ? '✓' : i + 1}</span>`).join('');
+}
+else if (course === 'challenge' && challengeArena) {
+    const done = challengeArena.getRingIndex(), total = challengeArena.getRingCount();
+    $('gate-progress').innerHTML = Array.from({ length: total }, (_, i) => `<span class="${i < done ? 'done' : i === done ? 'active' : ''}">${i < done ? '✓' : i + 1}</span>`).join('');
+}
+else {
+    $('gate-progress').innerHTML = '';
+} gateViews.forEach((g, i) => { g.visible = course === 'race'; const color = i < gate ? 0x779d72 : i === gate ? 0xd4f48d : 0xd9deca; for (let j = 0; j < 4; j++)
     g.children[j].material.color.setHex(color); }); path.visible = course === 'race'; target.visible = course === 'hover'; }
-// Free flight swaps the small training field for the wide map; the other modes keep the original view.
-let freeWorld;
+// Free flight swaps the small training field for the wide 800m map; challenge loads the 7-tier obstacle & weapon arena.
+let freeWorld, challengeArena;
 const sunOffset = new Vector3(-35, 65, 20);
+function showTierUI() { const on = course === 'challenge'; $('tier-bar').classList.toggle('hidden', !on); const t = CHALLENGE_TIERS[tierIndex]; document.querySelectorAll('#tier-list button').forEach((b, i) => b.setAttribute('aria-pressed', String(i === tierIndex))); $('tier-summary').textContent = `링 ${t.ringCount} · 가시 ${t.spikeCount} · 레이저 ${t.laserCount} · 용암 ${t.lavaCount} · 탱크 ${t.tankCount} · 총 ${t.turretCount} · 미사일 ${t.missileCount}`; if (on) {
+    $('mission-tag').textContent = `STAGE ${tierIndex + 1} / 7 · ${t.name}`;
+    $('mission').textContent = `${t.name} 단계 링 ${t.ringCount}개를 돌파하세요`;
+    $('mission-detail').textContent = t.subtitle;
+}
+else {
+    $('mission-tag').textContent = 'TRAINING MISSION';
+} }
 function applyCourse() {
-    const free = course === 'free';
+    const free = course === 'free', challenge = course === 'challenge';
     if (free && !freeWorld)
-        freeWorld = createFreeWorld(scene, world, fieldTrees);
+        freeWorld = createFreeWorld(scene, world);
+    if (challenge && !challengeArena) {
+        challengeArena = createChallengeArena(scene, world);
+        challengeArena.loadTier(tierIndex);
+    }
     freeWorld?.setActive(free);
-    field.visible = mountains.visible = !free;
+    challengeArena?.setActive(challenge);
+    field.visible = mountains.visible = fieldTreeGroup.visible = !free && !challenge;
     for (const c of gateColliders)
         c.setEnabled(course === 'race');
+    const skyHex = challenge ? 0x465259 : 0xb9c9b7;
+    scene.background.setHex(skyHex);
+    renderer.setClearColor(skyHex);
     const fog = scene.fog;
-    fog.near = free ? 180 : 80;
-    fog.far = free ? 720 : 220;
-    camera.near = free ? .2 : .1;
-    camera.far = free ? 900 : 400;
+    fog.color.setHex(skyHex);
+    fog.near = free ? 180 : challenge ? 150 : 80;
+    fog.far = free ? 720 : challenge ? 560 : 220;
+    camera.near = free || challenge ? .2 : .1;
+    camera.far = free ? 900 : challenge ? 700 : 400;
     camera.updateProjectionMatrix();
-    sun.shadow.camera.far = free ? 500 : 180;
+    sun.shadow.camera.far = free || challenge ? 500 : 180;
     sun.shadow.camera.updateProjectionMatrix();
     followSun(0, 0);
-    $('location').textContent = free ? 'GREENFIELD / 자유 비행 구역' : 'GREENFIELD / 연습장 01';
+    $('location').textContent = free ? 'GREENFIELD / 자유 비행 구역' : challenge ? `CHALLENGE ARENA / ${CHALLENGE_TIERS[tierIndex].name}` : 'GREENFIELD / 연습장 01';
+    showTierUI();
+    showHp();
 }
-// The shadow area is small, so in free flight it travels with the drone in coarse steps to avoid shimmering edges.
-function followSun(x, z) { const free = course === 'free', sx = free ? Math.round(x / 10) * 10 : 0, sz = free ? Math.round(z / 10) * 10 : 0; sun.target.position.set(sx, 0, sz); sun.position.copy(sunOffset).multiplyScalar(free ? 3 : 1).add(sun.target.position); sun.target.updateMatrixWorld(); }
-function reset(start = false) { running = start; started = start; paused = false; time = 0; crashes = 0; gate = 0; hover = 0; cooldown = 0; yaw = 0; pitch = 0; roll = 0; attitude.identity(); bodyRate.set(0, 0, 0); viewYaw = 0; topGear = settings.gear; throttle = -1; keys.clear(); for (const key of ['pitch', 'roll', 'yaw', 'lift'])
-    keyStick[key] = 0; touch = { pitch: 0, roll: 0, yaw: 0, lift: 0 }; document.querySelectorAll('.touch-stick').forEach(s => s.dispatchEvent(new Event('recenter'))); rigid.setLinearDamping(mode() === 'beginner' ? ASSIST_DAMPING : ACRO_DAMPING); showGear(); rigid.setTranslation({ x: 0, y: .3, z: 7 }, true); rigid.setLinvel({ x: 0, y: 0, z: 0 }, true); previous = { x: 0, y: .3, z: 7 }; $('result').classList.add('hidden'); $('start').textContent = start ? '다시 시작 ↗' : '비행 시작 ↗'; $('pause').textContent = 'Ⅱ 일시정지'; $('flight-status').textContent = start ? 'FLIGHT IN PROGRESS' : 'READY TO FLY'; $('notice').textContent = ''; applyCourse(); progress(); showBest(); }
-function complete() { running = false; let fresh = false; if (course === 'race' && (!bests[bestKey()] || time < bests[bestKey()])) {
+// The shadow area is small, so in wide maps it travels with the drone in coarse steps to avoid shimmering edges.
+function followSun(x, z) { const wide = course === 'free' || course === 'challenge', sx = wide ? Math.round(x / 10) * 10 : 0, sz = wide ? Math.round(z / 10) * 10 : 0; sun.target.position.set(sx, 0, sz); sun.position.copy(sunOffset).multiplyScalar(wide ? 3 : 1).add(sun.target.position); sun.target.updateMatrixWorld(); }
+function reset(start = false) { running = start; started = start; paused = false; time = 0; crashes = 0; gate = 0; hover = 0; hp = MAX_HP; flashUntil = 0; cooldown = 0; yaw = 0; pitch = 0; roll = 0; attitude.identity(); bodyRate.set(0, 0, 0); viewYaw = 0; topGear = settings.gear; throttle = -1; keys.clear(); for (const key of ['pitch', 'roll', 'yaw', 'lift'])
+    keyStick[key] = 0; touch = { pitch: 0, roll: 0, yaw: 0, lift: 0 }; document.querySelectorAll('.touch-stick').forEach(s => s.dispatchEvent(new Event('recenter'))); rigid.setLinearDamping(mode() === 'beginner' ? ASSIST_DAMPING : ACRO_DAMPING); showGear(); rigid.setTranslation({ x: 0, y: .3, z: 7 }, true); rigid.setLinvel({ x: 0, y: 0, z: 0 }, true); previous = { x: 0, y: .3, z: 7 }; $('result').classList.add('hidden'); $('next-tier').classList.add('hidden'); $('damage-flash').classList.remove('active'); $('start').textContent = start ? '다시 시작 ↗' : '비행 시작 ↗'; $('pause').textContent = 'Ⅱ 일시정지'; $('flight-status').textContent = start ? 'FLIGHT IN PROGRESS' : 'READY TO FLY'; $('notice').textContent = ''; applyCourse(); challengeArena?.reset(); progress(); showBest(); showHp(); }
+function complete() { running = false; let fresh = false; if ((course === 'race' || course === 'challenge') && (!bests[bestKey()] || time < bests[bestKey()])) {
     bests[bestKey()] = time;
     fresh = true;
     try {
         localStorage.setItem('drift-best', JSON.stringify(bests));
     }
     catch { }
-} $('result-text').textContent = `${formatTime(time)} · 충돌 ${crashes}회${fresh ? ' · 새로운 최고 기록!' : ''}`; $('result').classList.remove('hidden'); $('flight-status').textContent = 'FLIGHT COMPLETE'; showBest(); }
+} $('result-tag').textContent = course === 'challenge' ? 'STAGE CLEAR' : 'FLIGHT COMPLETE'; $('result-title').textContent = course === 'challenge' ? `${CHALLENGE_TIERS[tierIndex].name} 단계 클리어!` : '멋진 비행이었어요.'; $('result-text').textContent = `${formatTime(time)} · 충돌 ${crashes}회${course === 'challenge' ? ` · 남은 체력 ${settings.invincible ? '무적' : `${Math.round(hp)} HP`}` : ''}${fresh ? ' · 새로운 최고 기록!' : ''}`; $('next-tier').classList.toggle('hidden', !(course === 'challenge' && tierIndex < CHALLENGE_TIERS.length - 1)); $('result').classList.remove('hidden'); $('flight-status').textContent = course === 'challenge' ? 'STAGE CLEAR' : 'FLIGHT COMPLETE'; showBest(); }
+function failChallenge(reason) { running = false; $('result-tag').textContent = 'DRONE DESTROYED'; $('result-title').textContent = '기체가 파괴되었습니다!'; $('result-text').textContent = `${CHALLENGE_TIERS[tierIndex].name} 단계 · ${reason ?? '장애물 피격'} · 링 ${challengeArena?.getRingIndex() ?? 0}/${challengeArena?.getRingCount() ?? 0} 통과`; $('next-tier').classList.add('hidden'); $('result').classList.remove('hidden'); $('flight-status').textContent = 'DESTROYED'; }
 function togglePause() { if (!started || !$('result').classList.contains('hidden'))
     return; paused = !paused; keys.clear(); $('pause').textContent = paused ? '▶ 계속하기' : 'Ⅱ 일시정지'; $('flight-status').textContent = paused ? 'PAUSED' : 'FLIGHT IN PROGRESS'; }
 $('start').onclick = () => reset(true);
 $('again').onclick = () => reset(true);
+$('next-tier').onclick = () => { tierIndex = clampTier(tierIndex + 1); challengeArena?.loadTier(tierIndex); reset(true); };
 $('pause').onclick = togglePause;
 $('camera').onclick = () => { fpv = !fpv; $('camera').innerHTML = `◉ &nbsp; ${fpv ? 'FPV 시점' : '외부 시점'} <kbd>V</kbd>`; };
-document.querySelectorAll('[data-course]').forEach(b => b.onclick = () => { course = b.dataset.course; document.querySelector('.tabs .selected')?.classList.remove('selected'); b.classList.add('selected'); $('mission').textContent = course === 'race' ? '게이트를 순서대로 통과하세요' : course === 'hover' ? '표시된 구역 위에서 10초간 유지하세요' : '넓은 비행 구역을 자유롭게 탐험하세요'; $('mission-detail').textContent = course === 'race' ? '빛나는 게이트를 따라 비행하세요 · 총 6개' : course === 'hover' ? '원 안에서 고도 3~5m, 속도 1.5m/s 이하를 유지하세요' : '↑로 이륙 · 앞쪽 도심 · 오른쪽 항구 · 왼쪽 협곡 · 뒤쪽 풍력 농장'; reset(); });
+const tierList = $('tier-list');
+CHALLENGE_TIERS.forEach((t, i) => { const btn = document.createElement('button'); btn.textContent = `${i + 1}. ${t.name}`; btn.onclick = () => { tierIndex = i; challengeArena?.loadTier(i); reset(); }; tierList.append(btn); });
+document.querySelectorAll('[data-course]').forEach(b => b.onclick = () => { course = b.dataset.course; document.querySelector('.tabs .selected')?.classList.remove('selected'); b.classList.add('selected'); if (course !== 'challenge') {
+    $('mission').textContent = course === 'race' ? '게이트를 순서대로 통과하세요' : course === 'hover' ? '표시된 구역 위에서 10초간 유지하세요' : '넓은 비행 구역을 자유롭게 탐험하세요';
+    $('mission-detail').textContent = course === 'race' ? '빛나는 게이트를 따라 비행하세요 · 총 6개' : course === 'hover' ? '원 안에서 고도 3~5m, 속도 1.5m/s 이하를 유지하세요' : '↑로 이륙 · 도심·호텔·상가·학교·대통령궁·국제비행장·군사기지·문화재·외교단지·광산·대저택 탐험';
+} reset(); });
 $('mode').onchange = () => reset();
 for (const id of ['help', 'settings'])
     $(id).onclick = () => { if (running && !paused)
         togglePause(); $('dialog').showModal(); };
 $('close-dialog').onclick = () => $('dialog').close();
-const sensitivityInput = $('sensitivity'), deadzoneInput = $('deadzone'), throttleInput = $('throttle-mode');
-function showSettings() { sensitivityInput.value = String(settings.sensitivity); deadzoneInput.value = String(settings.deadzone); throttleInput.value = settings.throttle; $('sens-value').textContent = settings.sensitivity.toFixed(1); $('dead-value').textContent = settings.deadzone.toFixed(2); }
+const sensitivityInput = $('sensitivity'), deadzoneInput = $('deadzone'), throttleInput = $('throttle-mode'), invincibleInput = $('invincible');
+function showSettings() { sensitivityInput.value = String(settings.sensitivity); deadzoneInput.value = String(settings.deadzone); throttleInput.value = settings.throttle; invincibleInput.checked = settings.invincible; $('sens-value').textContent = settings.sensitivity.toFixed(1); $('dead-value').textContent = settings.deadzone.toFixed(2); showHp(); }
 showSettings();
 sensitivityInput.oninput = () => { settings.sensitivity = +sensitivityInput.value; showSettings(); saveSettings(); };
 deadzoneInput.oninput = () => { settings.deadzone = +deadzoneInput.value; showSettings(); saveSettings(); };
 throttleInput.onchange = () => { settings.throttle = throttleInput.value === 'spring' ? 'spring' : 'hold'; saveSettings(); if (mode() === 'manual')
     reset(); };
+invincibleInput.onchange = () => { settings.invincible = invincibleInput.checked; showSettings(); saveSettings(); };
 document.querySelectorAll('[data-gear]').forEach((b, i) => b.onclick = () => { setGear(i); b.blur(); });
 window.addEventListener('keydown', e => { if (!$('dialog').open && !['INPUT', 'SELECT'].includes(e.target.tagName)) {
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code))
@@ -46533,6 +47801,38 @@ function step(dt) {
         if (gate === gates.length)
             complete();
     }
+    if (course === 'challenge' && challengeArena) {
+        const ar = challengeArena.step(dt, previous, pos, running, paused);
+        if (ar.ringPassed) {
+            notice(`${ar.ringPassed} / ${challengeArena.getRingCount()} 링 통과!`);
+            progress();
+            if (ar.completed) {
+                complete();
+                return;
+            }
+        }
+        if (ar.damage > 0) {
+            if (settings.invincible) {
+                notice(`${ar.hitReason ?? '피격'} (무적 보호)`);
+            }
+            else {
+                hp = applyDamage(hp, ar.damage);
+                crashes++;
+                showHp();
+                flashUntil = performance.now() + 260;
+                $('damage-flash').classList.add('active');
+                if (ar.knockback) {
+                    const cv = rigid.linvel();
+                    rigid.setLinvel({ x: cv.x + ar.knockback.x, y: cv.y + ar.knockback.y, z: cv.z + ar.knockback.z }, true);
+                }
+                notice(`${ar.hitReason ?? '피격!'} (-${ar.damage} HP)`);
+                if (hp <= 0) {
+                    failChallenge(ar.hitReason);
+                    return;
+                }
+            }
+        }
+    }
     if (course === 'hover') {
         const stable = Math.hypot(pos.x, pos.z + 6) < 2.5 && pos.y >= 3 && pos.y <= 5 && Math.hypot(vel.x, vel.y, vel.z) < 1.5;
         hover = stable ? hover + dt : 0;
@@ -46549,7 +47849,7 @@ renderer.domElement.addEventListener('webglcontextlost', e => { e.preventDefault
     togglePause(); $('loading').classList.remove('hidden'); $('loading').textContent = '그래픽 연결이 끊겼습니다. 페이지를 새로고침해 주세요.'; });
 // Pull the chase camera in front of walls that would hide the drone.
 const sight = new Vector3();
-function keepCameraClear() { if (course !== 'free')
+function keepCameraClear() { if (course !== 'free' && course !== 'challenge')
     return; sight.copy(camera.position).sub(drone.position); const distance = sight.length(); if (distance < .5)
     return; sight.divideScalar(distance); const hit = world.castRay(new bg.Ray(drone.position, sight), distance, true, undefined, undefined, undefined, rigid); if (hit)
     camera.position.copy(drone.position).addScaledVector(sight, Math.max(.6, hit.timeOfImpact - .4)); }
@@ -46568,6 +47868,10 @@ function frame(now) {
     const p = rigid.translation(), v = rigid.linvel();
     drone.position.set(p.x, p.y, p.z);
     drone.quaternion.copy(attitude);
+    const spin = rotorSpeed(running && !paused, mode() === 'manual', input, gears[settings.gear]);
+    if (spin > 0)
+        for (const r of rotors)
+            r.rotation.y += spin * r.userData.dir * dt;
     viewYaw = mode() === 'beginner' ? yaw : viewYaw + Math.atan2(Math.sin(yaw - viewYaw), Math.cos(yaw - viewYaw)) * (1 - Math.exp(-dt * 8));
     drone.visible = !fpv;
     if (fpv) {
@@ -46585,15 +47889,25 @@ function frame(now) {
         camera.position.lerp(wanted.set(70, 75, 130), 1 - Math.exp(-dt * 2));
         camera.lookAt(0, 20, -120);
     }
+    else if (course === 'challenge') {
+        camera.position.lerp(wanted.set(22, 22, 36), 1 - Math.exp(-dt * 2));
+        camera.lookAt(0, 6, -55);
+    }
     else {
         camera.position.lerp(wanted.set(37, 27, 43), 1 - Math.exp(-dt * 2));
         camera.lookAt(10, 0, -22);
     }
     if (course === 'free') {
         followSun(p.x, p.z);
-        freeWorld?.update(dt);
+        if (!paused)
+            freeWorld?.update(dt);
         if (started)
             $('location').textContent = `GREENFIELD / ${freeWorld?.zoneAt(p.x, p.z)}`;
+    }
+    if (course === 'challenge') {
+        followSun(p.x, p.z);
+        if (!running && !paused)
+            challengeArena?.step(dt, p, p, false, false);
     }
     $('speed').textContent = (Math.hypot(v.x, v.y, v.z) * 3.6).toFixed(1).padStart(4, '0');
     $('altitude').textContent = Math.max(0, p.y - .24).toFixed(1);
@@ -46601,6 +47915,8 @@ function frame(now) {
     $('crashes').textContent = String(crashes);
     if (now > noticeUntil)
         $('notice').textContent = '';
+    if (now > flashUntil)
+        $('damage-flash').classList.remove('active');
     renderer.render(scene, camera);
 }
 reset();
