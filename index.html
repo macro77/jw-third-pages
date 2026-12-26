@@ -4,12 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#101916" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="manifest" href="./manifest.webmanifest" />
   <title>DRIFT — 드론 트레이닝</title>
-  <script type="module" crossorigin src="./assets/index-BisQ2cjC.js"></script>
+  <script type="module" crossorigin src="./assets/index-Cl6YZAnl.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/three-BpWZxRHf.js">
   <link rel="modulepreload" crossorigin href="./assets/rapier-CKC5f6tm.js">
   <link rel="modulepreload" crossorigin href="./assets/challenge-DEPqcG7i.js">
-  <link rel="stylesheet" crossorigin href="./assets/index-DafeP5_R.css">
+  <link rel="stylesheet" crossorigin href="./assets/index-DgzYsIMF.css">
 </head>
 <body>
   <div id="app">
@@ -81,6 +83,13 @@
         </div>
 
         <div class="gate-progress" id="gate-progress"></div>
+
+        <div class="boss-bar hidden" id="boss-bar">
+          <span id="boss-name">👑 거대수 정원수 보스 포대</span>
+          <div class="boss-track"><i id="boss-fill"></i></div>
+        </div>
+
+        <button class="fire-btn hidden" id="fire-btn" aria-label="펄스 레이저 발사">⚡ 발사 <kbd>F</kbd></button>
 
         <div class="minimap-panel hidden" id="minimap-panel">
           <canvas id="minimap" title="구역 점을 클릭해 바로 이동"></canvas>
@@ -202,6 +211,29 @@
           <option value="gust">강풍 · 돌풍 주의</option>
         </select>
       </label>
+      <label class="setting">시간대 테마
+        <select id="time-of-day">
+          <option value="day">낮 · 맑음</option>
+          <option value="sunset">노을 · 황혼</option>
+          <option value="night">야간 · 네온 시티</option>
+        </select>
+      </label>
+      <label class="setting">드론 기체
+        <select id="drone-frame">
+          <option value="balanced">표준 밸런스 · 속도 100% / 체력 100</option>
+          <option value="racer">레이싱 경량 · 속도 122% / 체력 80</option>
+          <option value="tank">중장갑 탱커 · 속도 86% / 체력 160</option>
+        </select>
+      </label>
+      <label class="setting">기체 색상 · LED
+        <select id="drone-skin">
+          <option value="lime">라임 그린 · 기본</option>
+          <option value="crimson">크림슨 레드</option>
+          <option value="cyber">사이버 시안</option>
+          <option value="gold">로얄 골드</option>
+          <option value="violet">네온 퍼플</option>
+        </select>
+      </label>
       <label class="setting setting-toggle">배터리 잔량 모드
         <input id="battery-mode" type="checkbox" />
         <span>전력 소모·전압 저하 적용</span>
@@ -218,7 +250,7 @@
       <p>게임패드: 왼쪽 스틱은 추력·방향 회전, 오른쪽 스틱은 피치·롤, LB/RB는 속도 단계입니다. 스프링 스틱이라 수동 모드에서도 놓으면 호버 추력으로 돌아옵니다. 연결 후 버튼을 누르면 자동으로 인식합니다.</p>
       <p>입문 모드는 스틱을 미는 만큼 속도가 나고, 놓으면 스스로 멈춰 제자리에 떠 있습니다. 수동 모드는 스틱이 회전 속도를 정하며, 놓아도 기울기를 유지합니다. 스로틀은 0%에서 시작하고 50%가 호버입니다.</p>
       <p>레이싱·챌린지에서 최고 기록을 세우면 다음 주행부터 반투명 <b>고스트 드론</b>이 함께 비행합니다.</p>
-      <p><b>키보드</b> W/S 피치 · A/D 롤 · ↑/↓ 추력 · ←/→ 요<br />1/2/3 속도 단계 · V 시점 전환 · P 자동 비행 · M 음소거 · R 재시작 · Esc 일시정지<br />터치 기기는 화면 양쪽 스틱으로 조종합니다.</p>
+      <p><b>키보드</b> W/S 피치 · A/D 롤 · ↑/↓ 추력 · ←/→ 요<br />1/2/3 속도 단계 · F 반격 펄스(챌린지) · V 시점 전환 · P 자동 비행 · M 음소거 · R 재시작 · Esc 일시정지<br />터치 기기는 화면 양쪽 스틱으로 조종합니다.</p>
       <small>이 시뮬레이터는 단순화된 비행 모델을 사용합니다. 실제 기체와 조종감이 다를 수 있습니다.</small>
     </dialog>
   </div>

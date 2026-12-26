@@ -1,0 +1,19 @@
+{
+  "name": "DRIFT — 드론 트레이닝 랩",
+  "short_name": "DRIFT 드론",
+  "description": "3D 브라우저 드론 조종 시뮬레이터 — 자유 비행 18개 구역, 정지 비행, 정밀 착륙, 레이싱, 13단계 챌린지",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#182b22",
+  "theme_color": "#101916",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
