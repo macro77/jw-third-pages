@@ -7,12 +7,12 @@
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <title>DRIFT — 드론 트레이닝</title>
-  <script type="module" crossorigin src="./assets/index-C7sBMuoS.js"></script>
+  <script type="module" crossorigin src="./assets/index-44EWKoGf.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/three-BNkEesXc.js">
   <link rel="modulepreload" crossorigin href="./assets/rapier-CKC5f6tm.js">
   <link rel="modulepreload" crossorigin href="./assets/challenge-DEPqcG7i.js">
   <link rel="modulepreload" crossorigin href="./assets/world-math-kutepSps.js">
-  <link rel="stylesheet" crossorigin href="./assets/index-CvdYk7YH.css">
+  <link rel="stylesheet" crossorigin href="./assets/index-CxAr7uYp.css">
 </head>
 <body>
   <div id="app">
@@ -126,9 +126,35 @@
           </div>
         </div>
 
-        <div class="stick-monitor" aria-hidden="true">
-          <div><i><b id="stick-left"></b></i><span id="throttle-value">상승 · 회전</span></div>
-          <div><i><b id="stick-right"></b></i><span>전후 · 좌우</span></div>
+        <div class="stick-monitor" id="stick-monitor" aria-hidden="true">
+          <div class="stick-badge hidden" id="stick-auto-badge">🤖 AUTO PILOT · 실시간 조종</div>
+          <div class="stick-row">
+            <div class="stick-unit">
+              <div class="stick-pad-wrap">
+                <div class="alt-cmd-bar"><i id="alt-cmd-fill"></i></div>
+                <i class="stick-pad">
+                  <em class="dir-up" id="dir-up">↑</em>
+                  <em class="dir-down" id="dir-down">↓</em>
+                  <em class="dir-left" id="dir-left">←</em>
+                  <em class="dir-right" id="dir-right">→</em>
+                  <b id="stick-left"></b>
+                </i>
+              </div>
+              <span id="throttle-value">상승 · 회전</span>
+            </div>
+            <div class="stick-unit">
+              <div class="stick-pad-wrap">
+                <i class="stick-pad">
+                  <em class="dir-up" id="dir-w">W</em>
+                  <em class="dir-down" id="dir-s">S</em>
+                  <em class="dir-left" id="dir-a">A</em>
+                  <em class="dir-right" id="dir-d">D</em>
+                  <b id="stick-right"></b>
+                </i>
+              </div>
+              <span id="move-value">전후 · 좌우</span>
+            </div>
+          </div>
         </div>
 
         <div class="flight-status">
@@ -179,10 +205,10 @@
       <section class="bottom">
         <div class="control-guide">
           <span class="section-label">FLIGHT CONTROLS</span>
-          <div><kbd>W</kbd><kbd>S</kbd><span>전진 / 후진</span></div>
-          <div><kbd>A</kbd><kbd>D</kbd><span>좌우 기울기</span></div>
-          <div><kbd>↑</kbd><kbd>↓</kbd><span>상승 / 하강</span></div>
-          <div><kbd>←</kbd><kbd>→</kbd><span>방향 회전</span></div>
+          <div><kbd data-ctrl="w">W</kbd><kbd data-ctrl="s">S</kbd><span>전진 / 후진</span></div>
+          <div><kbd data-ctrl="a">A</kbd><kbd data-ctrl="d">D</kbd><span>좌우 기울기</span></div>
+          <div><kbd data-ctrl="up">↑</kbd><kbd data-ctrl="down">↓</kbd><span>상승 / 하강</span></div>
+          <div><kbd data-ctrl="left">←</kbd><kbd data-ctrl="right">→</kbd><span>방향 회전</span></div>
           <div><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><span>속도 단계</span></div>
           <div><kbd>R</kbd><span>재시작</span></div>
         </div>
