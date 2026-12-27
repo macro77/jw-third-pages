@@ -7,11 +7,12 @@
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <title>DRIFT — 드론 트레이닝</title>
-  <script type="module" crossorigin src="./assets/index-DbbYWlWJ.js"></script>
+  <script type="module" crossorigin src="./assets/index-BluG2FnN.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/three-BNkEesXc.js">
   <link rel="modulepreload" crossorigin href="./assets/rapier-CKC5f6tm.js">
   <link rel="modulepreload" crossorigin href="./assets/challenge-DEPqcG7i.js">
-  <link rel="stylesheet" crossorigin href="./assets/index-HYjTgZy9.css">
+  <link rel="modulepreload" crossorigin href="./assets/world-math-kutepSps.js">
+  <link rel="stylesheet" crossorigin href="./assets/index-DibI4pXW.css">
 </head>
 <body>
   <div id="app">
@@ -90,7 +91,11 @@
           <div class="boss-track"><i id="boss-fill"></i></div>
         </div>
 
-        <button class="fire-btn hidden" id="fire-btn" aria-label="펄스 레이저 발사">⚡ 발사 <kbd>F</kbd></button>
+        <div class="alert-banner hidden" id="alert-banner" role="alert">
+          <span id="alert-text">⚠️ 경고! 대통령궁 제한구역 침범!</span>
+        </div>
+
+        <button class="fire-btn hidden" id="fire-btn" aria-label="총알 / 펄스 발사">⚡ 발사 <kbd>F</kbd></button>
 
         <div class="minimap-panel hidden" id="minimap-panel">
           <canvas id="minimap" title="구역 점을 클릭해 바로 이동"></canvas>
@@ -103,6 +108,7 @@
         <div class="view-switch">
           <button id="camera">◉ &nbsp; 외부 시점 <kbd>V</kbd></button>
           <button id="autopilot" aria-pressed="false" aria-label="자동 비행 토글">🤖 자동 비행 <kbd>P</kbd></button>
+          <button id="destroy-mode" class="hidden" aria-pressed="false" aria-label="파괴 모드 토글">💥 파괴 모드 <kbd>B</kbd></button>
           <button id="pause">Ⅱ 일시정지</button>
           <button id="mute" aria-label="사운드 음소거 토글">🔊 소리 <kbd>M</kbd></button>
           <button id="fullscreen" aria-label="전체화면 전환">⛶ 전체화면</button>
@@ -129,9 +135,17 @@
 
         <div class="telemetry">
           <div><small>속도 <span>KM/H</span></small><strong id="speed">00.0</strong></div>
-          <div><small>고도 <span>M</span></small><strong id="altitude">0.2</strong></div>
+          <div class="alt-card">
+            <small>고도 <span>M</span> <em id="alt-trend"></em></small>
+            <strong id="altitude">0.2</strong>
+            <div class="hp-bar alt-bar"><i id="alt-fill"></i></div>
+          </div>
           <div><small>비행 시간</small><strong id="timer">00:00.0</strong></div>
           <div><small>충돌</small><strong id="crashes">0<span> 회</span></strong></div>
+          <div id="dest-wrap" class="hp-wrap hidden">
+            <small>파괴 <span>OBJ</span></small>
+            <strong id="dest-count">0</strong>
+          </div>
           <div id="hp-wrap" class="hp-wrap hidden">
             <small>체력 <span id="hp-badge">HP</span></small>
             <strong id="hp-value">100</strong>
@@ -262,7 +276,7 @@
       <p>게임패드: 왼쪽 스틱은 추력·방향 회전, 오른쪽 스틱은 피치·롤, LB/RB는 속도 단계입니다. 스프링 스틱이라 수동 모드에서도 놓으면 호버 추력으로 돌아옵니다. 연결 후 버튼을 누르면 자동으로 인식합니다.</p>
       <p>입문 모드는 스틱을 미는 만큼 속도가 나고, 놓으면 스스로 멈춰 제자리에 떠 있습니다. 수동 모드는 스틱이 회전 속도를 정하며, 놓아도 기울기를 유지합니다. 스로틀은 0%에서 시작하고 50%가 호버입니다.</p>
       <p>레이싱·챌린지에서 최고 기록을 세우면 다음 주행부터 반투명 <b>고스트 드론</b>이 함께 비행합니다.</p>
-      <p><b>키보드</b> W/S 피치 · A/D 롤 · ↑/↓ 추력 · ←/→ 요<br />1/2/3 속도 단계 · F 반격 펄스(챌린지) · V 시점 전환 · P 자동 비행 · M 음소거 · R 재시작 · Esc 일시정지<br />터치 기기는 화면 양쪽 스틱으로 조종합니다.</p>
+      <p><b>키보드</b> W/S 피치 · A/D 롤 · ↑/↓ 추력 · ←/→ 요<br />1/2/3 속도 단계 · B 파괴 모드(자유 비행) · F 총알/펄스 발사(홀드 연사) · V 시점 · P 자동 비행 · M 음소거 · R 재시작 · Esc 일시정지<br />터치 기기는 화면 양쪽 스틱으로 조종합니다.</p>
       <small>이 시뮬레이터는 단순화된 비행 모델을 사용합니다. 실제 기체와 조종감이 다를 수 있습니다.</small>
     </dialog>
 
